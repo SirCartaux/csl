@@ -44,6 +44,8 @@ struct CSLSettings: Codable {
     var resultGlowEnabled: Bool? = nil
     var resultGlowIntensity: Double? = nil
     var resultGlowDuration: Double? = nil
+    /// Mount path of the disk shown in the launcher footer; nil = startup disk.
+    var footerVolumePath: String? = nil
 }
 
 /// Single source of truth for user preferences. Persisted as JSON in
@@ -56,6 +58,17 @@ final class SettingsStore {
     static let maxPixelAnimationSpeed: Double = 2.0
     /// The 1.0 speed keeps the timing the app had when the slider read 0.5.
     static let pixelAnimationBaseScale: Double = 2.55
+
+    /// Disk the footer reports free space for. Persisted immediately so the
+    /// choice survives a restart even if the launcher is never hidden.
+    var footerVolumePath: String? {
+        get { settings.footerVolumePath }
+        set {
+            guard settings.footerVolumePath != newValue else { return }
+            settings.footerVolumePath = newValue
+            save()
+        }
+    }
 
     private(set) var settings: CSLSettings
     private var ignoredExtensionSet: Set<String> = []

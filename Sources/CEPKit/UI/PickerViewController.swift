@@ -169,10 +169,14 @@ final class PickerViewController: NSViewController, NSTextFieldDelegate {
     }
 
     func focus() {
-        guard let window = view.window else { return }
+        guard let window = view.window else {
+            Log.debug("picker focus: kein Fenster")
+            return
+        }
         window.makeKey()
-        window.makeFirstResponder(searchField)
+        let ok = window.makeFirstResponder(searchField)
         searchField.styleEditor()
+        Log.debug("picker focus: key=\(window.isKeyWindow) responder=\(ok) editor=\(searchField.currentEditor() != nil)")
     }
 
     // MARK: - Layout

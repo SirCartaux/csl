@@ -26,6 +26,8 @@ public final class EmojiPickerFeature {
     private var workspaceObserver: NSObjectProtocol?
     private var isClosing = false
     private var pendingHide: DispatchWorkItem?
+    private var accessRecovery = InputPermissionRecovery()
+    private var applicationObserver: NSObjectProtocol?
     private var didStart = false
     private var didPrewarm = false
 
@@ -74,7 +76,8 @@ public final class EmojiPickerFeature {
 
         if showSetupIfNeeded, needsSetup {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                self?.showSetup()
+                guard let self, self.needsSetup, !self.isVisible else { return }
+                self.showSetup()
             }
         }
     }
@@ -98,13 +101,28 @@ public final class EmojiPickerFeature {
         panel?.orderOut(nil)
         panel = nil
         viewController = nil
+        if let applicationObserver { NotificationCenter.default.removeObserver(applicationObserver) }
+        applicationObserver = nil
+        accessRecovery = InputPermissionRecovery()
         didStart = false
         didPrewarm = false
+    }
+
+    /// The picker window only receives typing while its app owns the keyboard;
+    /// the previous app is restored by the caller when the picker hides.
+    private func activate() {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     // MARK: - Panel
 
     public func show() {
+        if !didStart { start(showSetupIfNeeded: false) }
+        refreshConnections()
         guard let panel, let viewController else { return }
         if isClosing {
             pendingHide?.cancel()
@@ -115,6 +133,7 @@ public final class EmojiPickerFeature {
         }
         if panel.isVisible {
             panel.makeKey()
+            activate()
             viewController.focus()
             return
         }
@@ -128,7 +147,14 @@ public final class EmojiPickerFeature {
         panel.contentView?.layer?.opacity = 1
         panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
+        activate()
         viewController.focus()
+        // Activation and key status settle one run loop turn later.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let panel = self.panel, panel.isVisible else { return }
+            panel.makeKey()
+            self.viewController?.focus()
+        }
         if let layer = panel.contentView?.layer {
             InteractionMotion.appear(on: layer, duration: 0.09)
         }
@@ -188,6 +214,8 @@ public final class EmojiPickerFeature {
     }
 
     public func showSetup() {
+        if !didStart { start(showSetupIfNeeded: false) }
+        refreshConnections(force: true)
         hide()
         SetupWindowController.shared.brand = brand
         SetupWindowController.shared.show(
@@ -224,6 +252,9 @@ public final class EmojiPickerFeature {
         self.viewController = viewController
 
         let panel = CharacterPanel()
+        panel.onBecomeKey = { [weak self] in
+            self?.viewController?.focus()
+        }
         panel.contentViewController = viewController
         panel.setContentSize(NSSize(width: Theme.windowWidth, height: Theme.windowHeight))
         self.panel = panel
@@ -310,6 +341,20 @@ public final class EmojiPickerFeature {
         }
         monitor.start()
         globeMonitor = monitor
+        _ = accessRecovery.observe(currentInputPermissions)
+    }
+
+    private var currentInputPermissions: InputPermissionState {
+        InputPermissionState(accessibility: accessibilityGranted, inputMonitoring: inputMonitoringGranted)
+    }
+
+    public func refreshConnections(force: Bool = false) {
+        guard didStart else { return }
+        let changed = accessRecovery.observe(currentInputPermissions)
+        guard changed || force else { return }
+        globeMonitor?.stop()
+        globeMonitor?.start()
+        Log.debug("emoji input connections refreshed: \(statusSummary)")
     }
 
     private func installGlobalMonitors() {
@@ -343,6 +388,9 @@ public final class EmojiPickerFeature {
     }
 
     private func observeWorkspace() {
+        applicationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshConnections()
+        }
         if let front = NSWorkspace.shared.frontmostApplication,
            front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             lastExternalApp = front
@@ -355,6 +403,7 @@ public final class EmojiPickerFeature {
             guard let self,
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+            self.refreshConnections()
             self.lastExternalApp = app
             if self.isVisible, app.processIdentifier != self.targetPID {
                 self.hide()
@@ -378,6 +427,9 @@ public final class EmojiPickerFeature {
         SetupActions(
             requestAccessibility: { [weak self] in
                 _ = CaretLocator.requestAccessibility()
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                    NSWorkspace.shared.open(url)
+                }
                 self?.refreshSetupSoon()
             },
             openAccessibility: {
@@ -414,7 +466,8 @@ public final class EmojiPickerFeature {
                 SetupWindowController.shared.close()
             },
             statusProvider: { [weak self] in
-                self?.currentSetupStatus() ?? SetupStatus(
+                self?.refreshConnections()
+                return self?.currentSetupStatus() ?? SetupStatus(
                     accessibility: CaretLocator.isTrusted,
                     inputMonitoring: GlobeKeyMonitor.inputMonitoringGranted(),
                     fnUsageType: SystemGlobeKey.usageType(),
@@ -428,6 +481,7 @@ public final class EmojiPickerFeature {
     private func refreshSetupSoon() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self else { return }
+            self.refreshConnections()
             SetupWindowController.shared.refresh(status: self.currentSetupStatus())
         }
     }

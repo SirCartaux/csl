@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 /// Sits above the panel and paints the warm halo around it. Its own layer
 /// opacity uses one finite Core Animation entrance; the resting halo is static. The panel interior is clipped out, everything the user
@@ -61,27 +62,8 @@ final class GlowView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
         let panel = panelRectProvider(bounds)
-
-        // A restrained rim, with no opaque amber fill outside the surface.
-        // Stroke-only bloom stays subtle in both native and bitmap rendering.
-        context.saveGState()
-        context.setShadow(offset: .zero, blur: 14 * scale,
-                          color: Theme.accent.withAlphaComponent(0.10).cgColor)
-        context.setStrokeColor(Theme.accent.withAlphaComponent(0.14).cgColor)
-        context.setLineWidth(max(0.5, scale))
-        context.addPath(CGPath(roundedRect: panel.insetBy(dx: -scale, dy: -scale),
-                              cornerWidth: 9 * scale, cornerHeight: 9 * scale, transform: nil))
-        context.strokePath()
-        context.restoreGState()
-        for (distance, alpha) in rings {
-            let rim = NSBezierPath(roundedRect: panel.insetBy(dx: -distance * scale, dy: -distance * scale),
-                                   xRadius: 9 * scale, yRadius: 9 * scale)
-            rim.lineWidth = max(0.5, scale)
-            Theme.accent.withAlphaComponent(alpha).setStroke()
-            rim.stroke()
-        }
+        CSLChrome.glow(panel, scale: scale)
 
         // Static bloom around the little status LED, if this window has one.
         if let led = ledRectProvider?(panel) {

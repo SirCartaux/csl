@@ -1,16 +1,24 @@
 import AppKit
+import CSLDesign
 
 /// The left rail: twelve category rows with emoji icons, pixel labels and
 /// recent/favorite counts. Selection uses the same amber bar as CSL's rows.
 final class CategorySidebarView: NSView {
     var onSelect: ((PickerCategory) -> Void)?
     var selected: PickerCategory = .recent {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            if let index = categories.firstIndex(of: selected) {
+                feedback.update(in: self, rect: CGRect(x: 6, y: topPadding + CGFloat(index) * rowHeight + 1,
+                    width: max(0, bounds.width - 12), height: rowHeight - 2))
+            }
+        }
     }
     var counts: [PickerCategory: Int] = [:] {
         didSet { needsDisplay = true }
     }
 
+    private let feedback = CSLSelectionFeedback()
     private var hovered: PickerCategory?
     private var tracking: NSTrackingArea?
 
@@ -78,13 +86,15 @@ final class CategorySidebarView: NSView {
         let isHovered = category == hovered
 
         if isSelected {
-            PixelDraw.fill(row, Theme.bgSelected)
+            Theme.bgSelected.setFill()
+            NSBezierPath(roundedRect: row.insetBy(dx: 6, dy: 1), xRadius: 5, yRadius: 5).fill()
             PixelDraw.fill(
-                CGRect(x: 0, y: row.minY + 3, width: 2, height: row.height - 6),
+                CGRect(x: 6, y: row.minY + 5, width: 2, height: row.height - 10),
                 Theme.accent
             )
         } else if isHovered {
-            PixelDraw.fill(row, Theme.bgRaised.withAlphaComponent(0.75))
+            Theme.bgSelected.withAlphaComponent(0.4).setFill()
+            NSBezierPath(roundedRect: row.insetBy(dx: 6, dy: 1), xRadius: 5, yRadius: 5).fill()
         }
 
         let iconRect = CGRect(x: 12, y: row.midY - 8, width: 16, height: 16)
@@ -95,7 +105,7 @@ final class CategorySidebarView: NSView {
             .foregroundColor: isSelected ? Theme.accent : (isHovered ? Theme.text : Theme.textDim)
         ]
         (category.title as NSString).draw(
-            in: CGRect(x: 34, y: floor(row.midY - 5), width: 56, height: 12),
+            in: CGRect(x: 34, y: floor(row.midY - 5), width: bounds.width - 72, height: 12),
             withAttributes: labelAttributes
         )
 
@@ -108,7 +118,7 @@ final class CategorySidebarView: NSView {
                 .paragraphStyle: paragraph
             ]
             ("\(count)" as NSString).draw(
-                in: CGRect(x: bounds.width - 46, y: floor(row.midY - 5), width: 30, height: 10),
+                in: CGRect(x: bounds.width - 40, y: floor(row.midY - 5), width: 22, height: 10),
                 withAttributes: countAttributes
             )
         }

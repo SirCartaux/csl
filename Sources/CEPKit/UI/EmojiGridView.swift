@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import QuartzCore
 
 /// The scrolling character grid. Emoji and symbols occupy one cell; kaomoji
@@ -20,6 +21,7 @@ final class EmojiGridView: NSView {
     private(set) var items: [EmojiItem] = []
     private(set) var selectedIndex: Int = 0
     private(set) var contentHeight: CGFloat = 262
+    private let feedback = CSLSelectionFeedback()
     private var frames: [CGRect] = []
     private var rows: [Row] = []
     private var hoverIndex: Int?
@@ -160,6 +162,7 @@ final class EmojiGridView: NSView {
         let clamped = min(max(index, 0), items.count - 1)
         let changed = clamped != selectedIndex
         selectedIndex = clamped
+        if changed { feedback.update(in: self, rect: selectedFrame?.insetBy(dx: 2.5, dy: 2.5)) }
         hoverIndex = nil
         needsDisplay = true
         if scroll { scrollSelectionToVisible() }
@@ -314,7 +317,7 @@ final class EmojiGridView: NSView {
 
     @objc private func menuInsert(_ sender: NSMenuItem) {
         guard let index = sender.representedObject as? Int, items.indices.contains(index) else { return }
-        selectedIndex = index
+        select(index: index)
         onActivate?(items[index], [], frames[index].center)
     }
 
@@ -354,13 +357,15 @@ final class EmojiGridView: NSView {
         let isFlashing = index == flashIndex
 
         if isSelected {
-            PixelDraw.fill(cell.insetBy(dx: 3, dy: 3), Theme.bgSelected)
+            Theme.bgSelected.setFill()
+            NSBezierPath(roundedRect: cell.insetBy(dx: 3, dy: 3), xRadius: 6, yRadius: 6).fill()
         } else if isHovered {
-            PixelDraw.fill(cell.insetBy(dx: 3, dy: 3), Theme.bgRaised.withAlphaComponent(0.9))
+            Theme.bgSelected.withAlphaComponent(0.5).setFill()
+            NSBezierPath(roundedRect: cell.insetBy(dx: 3, dy: 3), xRadius: 6, yRadius: 6).fill()
         }
 
         if isFlashing {
-            PixelDraw.fill(cell.insetBy(dx: 2, dy: 2), Theme.accent.withAlphaComponent(0.10))
+            CSLChrome.rounded(cell.insetBy(dx: 2, dy: 2), fill: Theme.accent.withAlphaComponent(0.10))
         }
 
         let contentRect = cell.insetBy(dx: 5, dy: 4)
@@ -382,35 +387,11 @@ final class EmojiGridView: NSView {
             )
         }
 
-        if isSelected {
-            PixelDraw.frame(
-                cell.insetBy(dx: 2, dy: 2),
-                thickness: 2,
-                color: Theme.accent,
-                notch: 3
-            )
-            PixelDraw.frame(
-                cell.insetBy(dx: 5, dy: 5),
-                thickness: 1,
-                color: Theme.accent.withAlphaComponent(0.18),
-                notch: 2
-            )
-        } else if isHovered {
-            PixelDraw.frame(
-                cell.insetBy(dx: 2, dy: 2),
-                thickness: 1,
-                color: Theme.borderBright,
-                notch: 3
-            )
-        }
-
-        if isFlashing {
-            PixelDraw.frame(
-                cell.insetBy(dx: 1, dy: 1),
-                thickness: 1,
-                color: Theme.success.withAlphaComponent(0.9),
-                notch: 3
-            )
+        if isSelected || isHovered || isFlashing {
+            let outline = NSBezierPath(roundedRect: cell.insetBy(dx: 2.5, dy: 2.5), xRadius: 6, yRadius: 6)
+            outline.lineWidth = 1
+            (isFlashing ? Theme.success : (isSelected ? Theme.accent.withAlphaComponent(0.8) : Theme.borderBright)).setStroke()
+            outline.stroke()
         }
     }
 

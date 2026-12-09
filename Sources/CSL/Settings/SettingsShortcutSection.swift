@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 // MARK: - Shortcut row
 
@@ -41,12 +42,7 @@ final class ShortcutRowView: SettingsRow {
                 in: CGRect(x: iconBox.minX + 6, y: iconBox.minY + 6, width: 18, height: 18)
             )
         }
-        PixelDraw.frame(
-            iconBox.insetBy(dx: -2, dy: -2),
-            thickness: 1,
-            color: shortcut.tint.withAlphaComponent(0.65),
-            notch: 2
-        )
+        CSLChrome.rounded(iconBox.insetBy(dx: -2, dy: -2), border: shortcut.tint.withAlphaComponent(0.65))
 
         let badgeAttributes: [NSAttributedString.Key: Any] = [
             .font: Theme.displayBold(9),
@@ -60,13 +56,8 @@ final class ShortcutRowView: SettingsRow {
             width: max(28, badgeSize.width + 12),
             height: 18
         )
-        PixelDraw.fill(badgeRect, shortcut.tint.withAlphaComponent(0.13))
-        PixelDraw.frame(
-            badgeRect.insetBy(dx: 0.5, dy: 0.5),
-            thickness: 1,
-            color: shortcut.tint,
-            notch: 2
-        )
+        CSLChrome.rounded(badgeRect.insetBy(dx: 0.5, dy: 0.5), radius: CSLAppearance.controlRadius,
+                          fill: shortcut.tint.withAlphaComponent(0.13), border: shortcut.tint)
         let badgeParagraph = NSMutableParagraphStyle()
         badgeParagraph.alignment = .center
         badgeText.draw(

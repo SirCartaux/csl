@@ -21,6 +21,9 @@ final class PixelTextField: NSTextField {
     }
 
     private func configure() {
+        cell = CenteredTextFieldCell(textCell: "")
+        isEditable = true
+        isSelectable = true
         isBordered = false
         isBezeled = false
         drawsBackground = false
@@ -150,5 +153,33 @@ final class PixelTextField: NSTextField {
         let title = cell?.titleRect(forBounds: bounds) ?? bounds
         return CGRect(x: title.minX + leading, y: title.midY - size.height / 2,
                       width: size.width, height: size.height).intersection(bounds)
+    }
+}
+
+/// AppKit shares a field editor between controls. Give drawing, selection and
+/// editing the same line box so the caret cannot jump when focus changes.
+final class CenteredTextFieldCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var line = super.drawingRect(forBounds: rect)
+        let height = min(line.height, cellSize(forBounds: rect).height)
+        line.origin.y += (line.height - height) / 2
+        line.size.height = height
+        return line
+    }
+
+    override func titleRect(forBounds rect: NSRect) -> NSRect {
+        super.titleRect(forBounds: drawingRect(forBounds: rect))
+    }
+
+    override func edit(withFrame rect: NSRect, in view: NSView, editor: NSText,
+                       delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: drawingRect(forBounds: rect), in: view, editor: editor,
+                   delegate: delegate, event: event)
+    }
+
+    override func select(withFrame rect: NSRect, in view: NSView, editor: NSText,
+                         delegate: Any?, start: Int, length: Int) {
+        super.select(withFrame: drawingRect(forBounds: rect), in: view, editor: editor,
+                     delegate: delegate, start: start, length: length)
     }
 }

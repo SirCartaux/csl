@@ -8,11 +8,13 @@ let package = Package(
         .executable(name: "CSL", targets: ["CSL"])
     ],
     targets: [
+        .target(name: "CSLDesign", path: "Sources/CSLDesign"),
         // The character picker lives in its own module so its Theme / Log /
         // Pixel helpers cannot collide with CSL's. It is linked into the one
         // CSL executable and shares its menu bar icon and login item.
         .target(
             name: "CEPKit",
+            dependencies: ["CSLDesign"],
             path: "Sources/CEPKit",
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
@@ -22,7 +24,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "CSL",
-            dependencies: ["CEPKit"],
+            dependencies: ["CEPKit", "CSLDesign"],
             path: "Sources/CSL",
             linkerSettings: [
                 .linkedFramework("Carbon"),
@@ -30,6 +32,6 @@ let package = Package(
             ]
         ),
         .testTarget(name: "CSLTests", dependencies: ["CSL"]),
-        .testTarget(name: "CEPKitTests", dependencies: ["CEPKit"])
+        .testTarget(name: "CEPKitTests", dependencies: ["CEPKit", "CSLDesign"])
     ]
 )

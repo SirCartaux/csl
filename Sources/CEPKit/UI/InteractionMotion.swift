@@ -1,11 +1,12 @@
 import AppKit
+import CSLDesign
 import QuartzCore
 
 /// A shared motion language. All animation is compositor-driven; no idle timer.
 enum InteractionMotion {
     private static let disabled = ProcessInfo.processInfo.environment["CEP_NO_ANIMATION"] == "1"
     static var enabled: Bool {
-        !disabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        !disabled && CSLAppearance.motionEnabled
     }
 
     static func transition(_ changes: () -> Void, duration: TimeInterval = 0.16) {
@@ -13,7 +14,7 @@ enum InteractionMotion {
         CATransaction.setDisableActions(!enabled)
         CATransaction.setAnimationDuration(duration)
         CATransaction.setAnimationTimingFunction(
-            CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+            CSLAppearance.timing
         )
         changes()
         CATransaction.commit()
@@ -22,10 +23,10 @@ enum InteractionMotion {
     static func appear(on layer: CALayer, duration: TimeInterval) {
         guard enabled else { return }
         let scale = CABasicAnimation(keyPath: "transform.scale")
-        scale.fromValue = 0.982
+        scale.fromValue = 0.972
         scale.toValue = 1
         let lift = CABasicAnimation(keyPath: "transform.translation.y")
-        lift.fromValue = 4
+        lift.fromValue = 8
         lift.toValue = 0
         let opacity = CABasicAnimation(keyPath: "opacity")
         opacity.fromValue = 0
@@ -80,7 +81,7 @@ final class InteractionEffectsView: NSView {
         wantsLayer = true
         layer?.addSublayer(surface)
         surface.masksToBounds = true
-        surface.cornerRadius = 3
+        surface.cornerRadius = CSLAppearance.panelRadius
 
         configureRadial(pointerLight, alpha: 0.10)
         configureRadial(topLight, alpha: 0.13)

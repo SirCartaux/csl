@@ -1,8 +1,10 @@
 import AppKit
+import CSLDesign
 
 final class ClipboardEntryRowView: NSView {
     static let identifier = NSUserInterfaceItemIdentifier("clipboard-entry")
 
+    private let feedback = CSLSelectionFeedback()
     private var entry: ClipboardEntry?
     private var isSelected = false
     private var isHovered = false
@@ -14,6 +16,9 @@ final class ClipboardEntryRowView: NSView {
 
     func configure(with entry: ClipboardEntry, selected: Bool, thumbnail: NSImage?) {
         self.entry = entry
+        if self.isSelected != selected {
+            feedback.update(in: self, rect: selected ? bounds.insetBy(dx: 6, dy: 2) : nil)
+        }
         self.isSelected = selected
         self.thumbnail = thumbnail
         needsDisplay = true
@@ -46,10 +51,9 @@ final class ClipboardEntryRowView: NSView {
         guard let entry else { return }
 
         if isSelected {
-            PixelDraw.fill(bounds, Theme.bgSelected)
-            PixelDraw.fill(CGRect(x: 0, y: 0, width: 3, height: bounds.height), Theme.accent)
+            CSLChrome.selection(bounds.insetBy(dx: 6, dy: 2))
         } else if isHovered {
-            PixelDraw.fill(bounds, Theme.bgRaised)
+            CSLChrome.selection(bounds.insetBy(dx: 6, dy: 2), hovered: true)
         } else {
             PixelDraw.hLine(x: 18, y: bounds.maxY - 1, width: bounds.width - 36, color: Theme.line)
         }
@@ -110,14 +114,13 @@ final class ClipboardEntryRowView: NSView {
     }
 
     private func drawTile(entry: ClipboardEntry, in tile: CGRect) {
-        PixelDraw.fill(tile, Theme.bgRaised)
-        PixelDraw.frame(tile, thickness: 1, color: isSelected ? Theme.accentDim : Theme.border, notch: 2)
+        CSLChrome.rounded(tile, fill: Theme.bgRaised, border: isSelected ? Theme.accentDim : Theme.border)
 
         switch entry.kind {
         case .image:
             if let thumbnail {
                 NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(rect: tile.insetBy(dx: 2, dy: 2)).addClip()
+                NSBezierPath(roundedRect: tile.insetBy(dx: 2, dy: 2), xRadius: 4, yRadius: 4).addClip()
                 let source = Self.aspectFillSource(thumbnail.size, in: tile.insetBy(dx: 2, dy: 2))
                 thumbnail.draw(
                     in: tile.insetBy(dx: 2, dy: 2),

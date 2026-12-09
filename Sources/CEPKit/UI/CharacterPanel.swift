@@ -7,6 +7,15 @@ final class CharacterPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// Fired when the panel becomes key, so the search field can take the
+    /// keyboard even if focus was requested before the window was ready.
+    var onBecomeKey: (() -> Void)?
+
+    override func becomeKey() {
+        super.becomeKey()
+        onBecomeKey?()
+    }
+
     init() {
         super.init(
             contentRect: NSRect(

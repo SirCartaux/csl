@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import ApplicationServices
 import CEPKit
 import QuartzCore
@@ -41,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var didLogSelftestFirstUpdate = false
     private var isClosing = false
     private var settingsShortcutMonitor: Any?
+    /// While the footer's disk menu is open its clicks belong to the menu, not
+    /// to the outside-click handler that would close the panel.
+    var footerMenuIsOpen = false
+
     private var outsideClickTap: CFMachPort?
     private var outsideClickRunLoopSource: CFRunLoopSource?
     private var outsideClickReplayScheduled = false
@@ -50,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: - Lifecycle
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        CSLAppearance.motionProvider = { InteractionMotion.enabled }
         PixelFont.registerBundledFonts()
         buildMainMenu()
     }
@@ -65,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         installSettingsShortcut()
         ClipboardHistoryStore.shared.start()
         installPasteKeyMonitor()
+        installTransfers()
 
         engine.delegate = self
         engine.warmUp()
@@ -161,7 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ShortcutIconService.shared.prefetchMissing()
         }
 
-        if shouldStartEmojiPicker() {
+        if CommandLine.arguments.contains("--repair-integrations") {
+            startEmojiPicker()
+            emojiPicker?.showSetup()
+        } else if shouldStartEmojiPicker() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.startEmojiPicker()
             }
@@ -173,6 +183,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        FinderTransferBridge.shared.stop()
+        TransferCenter.shared.shutdown()
         emojiPicker?.stop()
         if let settingsShortcutMonitor {
             NSEvent.removeMonitor(settingsShortcutMonitor)
@@ -285,6 +297,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
 
         panel = SearchPanel()
+        panel.onBecomeKey = { [weak self] in
+            self?.viewController.focus()
+        }
         panel.delegate = self
         panel.contentViewController = viewController
         panel.setContentSize(NSSize(
@@ -398,6 +413,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    /// Brings the launcher to the front so the keyboard belongs to it. The
+    /// previous app is remembered first and restored when the panel hides.
+    private func activateForLauncher() {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
     func showPanel() {
         if SettingsWindowController.shared.isVisible {
             SettingsWindowController.shared.close(restoreFocus: false)
@@ -414,6 +439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         guard !panel.isVisible else {
             panel.makeKey()
+            activateForLauncher()
             viewController.focus()
             return
         }
@@ -432,10 +458,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         position(panel, on: screen)
         // Prepare the entrance before the panel appears.
         viewController.preparePixelOpen()
-        // Deliberately no NSApp.activate(): the non-activating panel becomes
-        // key while the previous app stays frontmost, Spotlight-style.
+        // The panel is a non-activating panel, but current macOS no longer
+        // routes typing to it while another app owns the keyboard: the caret
+        // blinks and every keystroke lands in the previous app. Activating the
+        // launcher is what Spotlight does; `lastExternalApp` is restored on hide.
         panel.makeKeyAndOrderFront(nil)
+        activateForLauncher()
         viewController.focus()
+        // Activation and key status settle one run loop turn later; a single
+        // synchronous focus is not enough on a cold open.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            self.viewController.focus()
+        }
         viewController.startPixelOpen()
         viewController.startGlow()
         outsideClickReplayScheduled = false
@@ -731,7 +766,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return Unmanaged.passUnretained(event)
         }
 
-        guard panel.isVisible || (emojiPicker?.isVisible ?? false),
+        guard !footerMenuIsOpen,
+              panel.isVisible || (emojiPicker?.isVisible ?? false),
               !viewController.isPresentingAliasPrompt,
               !viewController.isDraggingResult,
               !viewController.isPreviewing else {
@@ -884,6 +920,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         menu.addItem(makeItem(title: "OPEN CSL", action: #selector(showFromMenu), key: ""))
         menu.addItem(makeEmojiPickerMenuItem())
+        menu.addItem(makeItem(title: "BERECHTIGUNGEN & VERBINDUNGEN…", action: #selector(showIntegrationSetup), key: ""))
+        let finderStatus = makeItem(title: FinderTransferBridge.shared.statusText, action: nil, key: "")
+        finderStatus.isEnabled = false
+        menu.addItem(finderStatus)
+        menu.addItem(makeItem(title: "TRANSFERS…", action: #selector(showTransfersFromMenu), key: ""))
         let clipboardItem = makeItem(
             title: "CLIPBOARD HISTORY…",
             action: #selector(openClipboardHistoryFromMenu),
@@ -918,12 +959,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(makeItem(title: "QUIT CSL", action: #selector(quit), key: ""))
     }
 
+    private func installTransfers() {
+        TransferCenter.shared.restore()
+        NotificationCenter.default.addObserver(forName: .cslOpenEmojiPicker, object: nil, queue: .main) { [weak self] _ in
+            self?.showEmojiPickerFromMenu()
+        }
+        let bridge = FinderTransferBridge.shared
+        bridge.onPaste = { sources, mode, destination in
+            TransferWindowController.shared.begin(sources: sources, mode: mode, destination: destination)
+        }
+        bridge.onError = { TransferWindowController.shared.showError($0) }
+        NotificationCenter.default.addObserver(forName: .cslOpenTransfers, object: nil, queue: .main) { [weak self] _ in
+            self?.showTransfersFromMenu()
+        }
+        let snapshot = argumentValue("--transfers-snapshot")
+        if snapshot == nil && !CommandLine.arguments.contains("--snapshot") && !CommandLine.arguments.contains("--emoji-snapshot") {
+            bridge.start()
+        }
+        if CommandLine.arguments.contains("--transfers") || snapshot != nil {
+            TransferWindowController.shared.show()
+        }
+        if let snapshot {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.writeSnapshot(window: TransferWindowController.shared.window, to: snapshot)
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    @objc private func showTransfersFromMenu() {
+        hidePanel(restoreFocus: false)
+        TransferWindowController.shared.show()
+    }
+
     private func makeEmojiPickerMenuItem() -> NSMenuItem {
         let root = NSMenuItem(title: "CHARACTER PICKER", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
         submenu.addItem(makeItem(title: "OPEN", action: #selector(showEmojiPickerFromMenu), key: ""))
         submenu.addItem(makeItem(title: "SETUP & PERMISSIONS…", action: #selector(showEmojiSetupFromMenu), key: ""))
         if let picker = emojiPicker {
+            for title in [picker.accessibilityGranted ? "BEDIENUNGSHILFEN  ERLAUBT" : "BEDIENUNGSHILFEN  FEHLEN",
+                          picker.inputMonitoringGranted ? "EINGABEÜBERWACHUNG  ERLAUBT" : "EINGABEÜBERWACHUNG  FEHLT"] {
+                let status = makeItem(title: title, action: nil, key: "")
+                status.isEnabled = false; submenu.addItem(status)
+            }
             let fn = makeItem(title: "FN  \(picker.fnDetection)", action: nil, key: "")
             fn.isEnabled = false
             submenu.addItem(fn)
@@ -944,11 +1023,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func showEmojiPickerFromMenu() {
+        startEmojiPicker()
         emojiPicker?.show()
     }
 
     @objc private func showEmojiSetupFromMenu() {
+        startEmojiPicker()
         emojiPicker?.showSetup()
+    }
+
+    @objc private func showIntegrationSetup() {
+        FinderTransferBridge.shared.refreshConnection()
+        showEmojiSetupFromMenu()
     }
 
     private func shouldStartEmojiPicker() -> Bool {
@@ -961,7 +1047,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return false
         }
         let testFlags = [
-            "--snapshot", "--selftest", "--bench", "--index-folder",
+            "--snapshot", "--transfers-snapshot", "--selftest", "--bench", "--index-folder",
             "--settings-snapshot", "--menu-test", "--drag-test",
             "--watch-test", "--watch-check", "--rank-test", "--fetch-icon"
         ]

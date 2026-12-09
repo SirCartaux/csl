@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 final class SettingsRootView: NSView {
     let sidebar = SettingsSidebarView()
@@ -26,6 +27,7 @@ final class SettingsRootView: NSView {
     }
 
     private func build() {
+        wantsLayer = true
         addSubview(sidebar)
         addSubview(contentContainer)
 
@@ -59,9 +61,9 @@ final class SettingsRootView: NSView {
         contentContainer.frame = SettingsLayout.bodyRect(in: bounds)
         closeButton.frame = CGRect(
             x: panel.maxX - 42,
-            y: panel.minY + 11,
+            y: panel.minY + 6,
             width: 28,
-            height: 26
+            height: 20
         )
         glowView.frame = bounds
     }
@@ -69,35 +71,40 @@ final class SettingsRootView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let panel = SettingsLayout.panelRect(in: bounds)
 
-        PixelDraw.fill(panel.offsetBy(dx: 6, dy: 6), Theme.shadow)
-        PixelDraw.fill(panel, Theme.bg)
-        let borderColor = Theme.border.blended(withFraction: 0.16, of: Theme.accent) ?? Theme.border
-        PixelDraw.frame(panel, thickness: 1, color: borderColor, notch: 3)
+        NSColor.clear.setFill()
+        dirtyRect.fill(using: .copy)
+        CSLChrome.panel(panel) {
+            let sidebar = SettingsLayout.sidebarRect(in: bounds)
+            PixelDraw.fill(sidebar, Theme.bgRaised)
+            drawHeader(panel: panel)
+        }
+    }
 
+    private func drawHeader(panel: CGRect) {
         let header = SettingsLayout.headerRect(in: bounds)
         PixelDraw.fill(header, Theme.bgRaised)
         PixelDraw.hLine(x: header.minX, y: header.maxY - 1, width: header.width, color: Theme.line)
 
-        PixelDraw.fill(CGRect(x: panel.minX + 20, y: panel.minY + 22, width: 4, height: 4), Theme.accent)
+        PixelDraw.fill(CGRect(x: panel.minX + 20, y: panel.minY + 14, width: 4, height: 4), Theme.accent)
 
         let logoAttributes: [NSAttributedString.Key: Any] = [
-            .font: Theme.displayBold(17),
+            .font: Theme.displayBold(15),
             .foregroundColor: Theme.accent
         ]
         let logoSize = ("CSL" as NSString).size(withAttributes: logoAttributes)
         ("CSL" as NSString).draw(
-            in: CGRect(x: panel.minX + 34, y: panel.minY + 15, width: logoSize.width + 4, height: 20),
+            in: CGRect(x: panel.minX + 30, y: panel.minY + 8, width: logoSize.width + 4, height: 20),
             withAttributes: logoAttributes
         )
         ("SETTINGS" as NSString).draw(
             in: CGRect(
-                x: panel.minX + 34 + logoSize.width + 12,
-                y: panel.minY + 21,
+                x: panel.minX + 30 + logoSize.width + 12,
+                y: panel.minY + 12,
                 width: 120,
                 height: 14
             ),
             withAttributes: [
-                .font: Theme.display(9),
+                .font: Theme.display(7.5),
                 .foregroundColor: Theme.textFaint
             ]
         )
@@ -110,7 +117,7 @@ final class SettingsRootView: NSView {
         ("ESC" as NSString).draw(
             in: CGRect(
                 x: panel.maxX - 54 - hintSize.width,
-                y: panel.minY + 20,
+                y: panel.minY + 11,
                 width: hintSize.width + 2,
                 height: 12
             ),

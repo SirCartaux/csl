@@ -4,6 +4,14 @@ import AppKit
 final class SearchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// Fired whenever the panel becomes key, so the search field can take the
+    /// keyboard even if focus was requested before the window was ready.
+    var onBecomeKey: (() -> Void)?
+
+    override func becomeKey() {
+        super.becomeKey()
+        onBecomeKey?()
+    }
 
     init() {
         super.init(

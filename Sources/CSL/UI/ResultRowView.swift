@@ -1,17 +1,14 @@
 import AppKit
-import QuartzCore
 
 /// One result row: icon, title with match highlighting, dim path, selection bar.
-/// While a launch is in flight the row turns green, presses in slightly and
-/// emits a soft expanding outline.
+/// Launch feedback uses one continuous surface and a spinner. The row keeps
+/// its exact geometry when detached from the result list.
 final class ResultRowView: NSView {
     private var result: SearchResult?
     private var isSelected = false
     private var isLaunching = false
-    private var pendingLaunchAnimation = false
 
     private let launchSpinner = LaunchSpinnerView(frame: .zero)
-    private let launchWash = CALayer()
 
     var rowIndex: Int = 0
     var menuProvider: ((Int) -> NSMenu?)?
@@ -22,10 +19,6 @@ final class ResultRowView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.masksToBounds = false
-
-        launchWash.backgroundColor = Theme.success.withAlphaComponent(0.10).cgColor
-        launchWash.opacity = 0
-        layer?.addSublayer(launchWash)
 
         addSubview(launchSpinner)
     }
@@ -39,17 +32,11 @@ final class ResultRowView: NSView {
         let size = Theme.ls(16)
         launchSpinner.frame = CGRect(
             x: bounds.width - Theme.ls(24) - size,
-            y: floor((bounds.height - size) / 2),
+            y: (bounds.height - size) / 2,
             width: size,
             height: size
         )
 
-        if pendingLaunchAnimation, bounds.width > 1 {
-            pendingLaunchAnimation = false
-            setLaunching(isLaunching, animated: InteractionMotion.enabled)
-        }
-
-        launchWash.frame = bounds
     }
 
     func configure(with result: SearchResult, selected: Bool, launching: Bool = false) {
@@ -57,64 +44,10 @@ final class ResultRowView: NSView {
         self.isSelected = selected
         if isLaunching != launching {
             isLaunching = launching
-            if bounds.width > 1 {
-                setLaunching(launching, animated: InteractionMotion.enabled)
-            } else {
-                pendingLaunchAnimation = true
-            }
+            if launching { launchSpinner.start() } else { launchSpinner.stop() }
         }
         needsLayout = true
         needsDisplay = true
-    }
-
-    // MARK: - Launch state
-
-    private func setLaunching(_ launching: Bool, animated: Bool) {
-        if launching {
-            launchSpinner.start()
-        } else {
-            launchSpinner.stop()
-        }
-        animatePress(launching, animated: animated)
-        animateWash(launching, animated: animated)
-    }
-
-    private func animateWash(_ launching: Bool, animated: Bool) {
-        launchWash.removeAnimation(forKey: "launchWash")
-        let target: Float = launching ? 1 : 0
-        launchWash.opacity = target
-        guard animated else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = launching ? 0 : 1
-        fade.toValue = target
-        fade.duration = launching ? 0.30 : 0.22
-        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        launchWash.add(fade, forKey: "launchWash")
-    }
-
-    private func animatePress(_ pressing: Bool, animated: Bool) {
-        guard let layer else { return }
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        var target = CATransform3DIdentity
-        if pressing {
-            target = CATransform3DTranslate(target, center.x, center.y, 0)
-            target = CATransform3DScale(target, 0.985, 0.985, 1)
-            target = CATransform3DTranslate(target, -center.x, -center.y, 0)
-            target = CATransform3DTranslate(target, 0, Theme.ls(1), 0)
-        }
-
-        let previous = layer.transform
-        layer.transform = target
-        guard animated else { return }
-
-        let press = CASpringAnimation(keyPath: "transform")
-        press.fromValue = previous
-        press.toValue = target
-        press.mass = 0.7
-        press.stiffness = pressing ? 320 : 220
-        press.damping = pressing ? 24 : 18
-        press.duration = press.settlingDuration
-        layer.add(press, forKey: "launchPress")
     }
 
     // MARK: - Drawing
@@ -126,23 +59,19 @@ final class ResultRowView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let result else { return }
 
-        if isSelected || isLaunching {
+        if isLaunching {
+            drawLaunchSurface()
+        } else if isSelected {
             let selection = NSBezierPath(roundedRect: bounds.insetBy(dx: Theme.ls(6), dy: Theme.ls(2)),
                                          xRadius: Theme.ls(6), yRadius: Theme.ls(6))
             Theme.bgSelected.setFill()
             selection.fill()
-            if !isLaunching {
-                let accent = result.shortcut?.tint ?? Theme.accent
-                accent.withAlphaComponent(0.8).setFill()
-                NSBezierPath(roundedRect: CGRect(x: Theme.ls(7), y: Theme.ls(12), width: Theme.ls(2), height: Theme.ls(18)),
-                             xRadius: Theme.ls(1), yRadius: Theme.ls(1)).fill()
-            }
+            let accent = result.shortcut?.tint ?? Theme.accent
+            accent.withAlphaComponent(0.8).setFill()
+            NSBezierPath(roundedRect: CGRect(x: Theme.ls(7), y: Theme.ls(12), width: Theme.ls(2), height: Theme.ls(18)),
+                         xRadius: Theme.ls(1), yRadius: Theme.ls(1)).fill()
         } else {
             PixelDraw.hLine(x: Theme.ls(52), y: bounds.maxY - Theme.ls(1), width: bounds.width - Theme.ls(52), color: Theme.line, thickness: max(1, Theme.ls(1)))
-        }
-
-        if isLaunching {
-            drawConnectedLaunchFrame()
         }
 
         drawIcon(result)
@@ -164,7 +93,7 @@ final class ResultRowView: NSView {
             let labelWidth = Theme.ls(88)
             let label = CGRect(
                 x: spinnerX - Theme.ls(8) - labelWidth,
-                y: Theme.ls(12),
+                y: bounds.midY - Theme.ls(12) / 2,
                 width: labelWidth,
                 height: Theme.ls(12)
             )
@@ -268,17 +197,19 @@ final class ResultRowView: NSView {
         return width
     }
 
-    /// One connected rectangle with the same stroke width on every edge.
-    /// Overlapping corner fills guarantee that no side can look detached.
-    private func drawConnectedLaunchFrame() {
-        let rect = bounds.insetBy(dx: Theme.ls(2), dy: Theme.ls(2))
-        let thickness = max(1, Theme.ls(2))
-        let color = Theme.success.withAlphaComponent(0.78)
-        color.setFill()
-        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: thickness).fill()
-        CGRect(x: rect.minX, y: rect.maxY - thickness, width: rect.width, height: thickness).fill()
-        CGRect(x: rect.minX, y: rect.minY, width: thickness, height: rect.height).fill()
-        CGRect(x: rect.maxX - thickness, y: rect.minY, width: thickness, height: rect.height).fill()
+    /// Fill and border share a path: no transparent gap, wash outside the
+    /// border, or whole-row transform that shrinks the background at its edges.
+    private func drawLaunchSurface() {
+        let stroke = 1 / (window?.backingScaleFactor ?? 2)
+        let surface = NSBezierPath(roundedRect: bounds.insetBy(dx: stroke / 2, dy: stroke / 2),
+                                   xRadius: Theme.ls(6), yRadius: Theme.ls(6))
+        Theme.bgRaised.setFill()
+        surface.fill()
+        Theme.success.withAlphaComponent(0.10).setFill()
+        surface.fill()
+        surface.lineWidth = stroke
+        Theme.success.withAlphaComponent(0.78).setStroke()
+        surface.stroke()
     }
 
     private func drawIcon(_ result: SearchResult) {

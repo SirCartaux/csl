@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import QuartzCore
 
 /// A shared motion language. All animation is compositor-driven; no idle timer.
@@ -13,7 +14,7 @@ enum InteractionMotion {
         CATransaction.begin()
         CATransaction.setDisableActions(!enabled)
         CATransaction.setAnimationDuration(duration)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1))
+        CATransaction.setAnimationTimingFunction(CSLAppearance.timing)
         changes()
         CATransaction.commit()
     }
@@ -80,7 +81,7 @@ final class InteractionEffectsView: NSView {
         wantsLayer = true
         layer?.addSublayer(surface)
         surface.masksToBounds = true
-        surface.cornerRadius = 3
+        surface.cornerRadius = CSLAppearance.panelRadius
         configureRadial(pointerLight, alpha: 0.11)
         configureRadial(topLight, alpha: 0.13)
         pointerLight.opacity = 0
@@ -91,7 +92,7 @@ final class InteractionEffectsView: NSView {
         for (light, alpha) in [(selectionLight, CGFloat(0.12)), (hoverLight, CGFloat(0.075))] {
             light.colors = [Theme.accent.withAlphaComponent(alpha).cgColor, Theme.accent.withAlphaComponent(alpha*0.2).cgColor, NSColor.clear.cgColor]
             light.startPoint = CGPoint(x:0,y:0.5); light.endPoint = CGPoint(x:1,y:0.5)
-            light.cornerRadius = 6
+            light.cornerRadius = CSLAppearance.selectionRadius
             light.borderWidth = 0.5
             light.borderColor = Theme.accent.withAlphaComponent(alpha*2).cgColor
             light.opacity = 0

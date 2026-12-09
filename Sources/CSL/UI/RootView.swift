@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import QuartzCore
 
 /// Pure geometry for the panel. The view is flipped (origin top-left), so all
@@ -85,13 +86,13 @@ enum Layout {
     static func rowLabelRect(in bounds: CGRect) -> CGRect {
         let left = Theme.ls(52)
         let right = Theme.ls(30)
-        return CGRect(x: left, y: Theme.ls(6), width: max(10, bounds.width - left - right), height: Theme.ls(18))
+        return CGRect(x: left, y: bounds.midY - Theme.ls(16), width: max(10, bounds.width - left - right), height: Theme.ls(18))
     }
 
     static func rowSubtitleRect(in bounds: CGRect) -> CGRect {
         let left = Theme.ls(52)
         let right = Theme.ls(30)
-        return CGRect(x: left, y: Theme.ls(26), width: max(10, bounds.width - left - right), height: Theme.ls(12))
+        return CGRect(x: left, y: bounds.midY + Theme.ls(4), width: max(10, bounds.width - left - right), height: Theme.ls(12))
     }
 }
 
@@ -122,7 +123,23 @@ final class RootView: NSView {
     var statusOverride: String? {
         didSet { needsDisplay = true }
     }
+    /// Free space on the selected disk, e.g. "312.4 GB FREE". nil hides it.
+    var storageText: String? {
+        didSet { if oldValue != storageText { needsDisplay = true } }
+    }
+    /// Hover highlight for the free-space readout; the click opens the volume menu.
+    var storageHovered = false {
+        didSet {
+            guard oldValue != storageHovered else { return }
+            if storageHovered { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+            needsDisplay = true
+        }
+    }
+    var onStorageClick: (() -> Void)?
     var onOutsideClick: (() -> Void)?
+    /// Hit area of the free-space readout, filled in while the footer draws.
+    private var storageRect: CGRect = .zero
+    private var footerTracking: NSTrackingArea?
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -133,37 +150,56 @@ final class RootView: NSView {
             onOutsideClick?()
             return
         }
+        if storageText != nil, storageHitRect.contains(point) {
+            onStorageClick?()
+            return
+        }
         super.mouseDown(with: event)
+    }
+
+    /// A few points of slack so the readout is easy to hit.
+    private var storageHitRect: CGRect {
+        storageRect.isEmpty ? .zero : storageRect.insetBy(dx: -Theme.ls(5), dy: -Theme.ls(4))
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let footerTracking { removeTrackingArea(footerTracking) }
+        let area = NSTrackingArea(
+            rect: Layout.footerRect(in: bounds),
+            options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        footerTracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        storageHovered = storageText != nil && storageHitRect.contains(point)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        storageHovered = false
     }
 
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
+        // The backing store is retained between frames. Clear the previous
+        // chrome before switching to the floating launch card.
+        NSColor.clear.setFill()
+        dirtyRect.fill(using: .copy)
         guard !showsOnlyLaunchingResult else { return }
         let panel = Layout.panelRect(in: bounds)
 
-        let surface = NSBezierPath(roundedRect: panel, xRadius: Theme.ls(9), yRadius: Theme.ls(9))
-        if let context = NSGraphicsContext.current?.cgContext {
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: Theme.ls(5)), blur: Theme.ls(18),
-                              color: NSColor.black.withAlphaComponent(0.36).cgColor)
-            Theme.bg.setFill()
-            surface.fill()
-            context.restoreGState()
+        CSLChrome.panel(panel, scale: Theme.launcherScale) {
+            drawHeader(panel: panel)
+            drawSearchRow(panel: panel)
+            drawList(panel: panel)
+            drawFooter(panel: panel)
         }
-        NSGraphicsContext.saveGraphicsState()
-        surface.addClip()
-        NSGradient(starting: Theme.bgRaised, ending: Theme.bg)?.draw(in: surface, angle: 90)
-        drawHeader(panel: panel)
-        drawSearchRow(panel: panel)
-        drawList(panel: panel)
-        drawFooter(panel: panel)
-        NSGraphicsContext.restoreGraphicsState()
-        let border = NSBezierPath(roundedRect: panel.insetBy(dx: 0.5, dy: 0.5),
-                                  xRadius: Theme.ls(9), yRadius: Theme.ls(9))
-        border.lineWidth = 1
-        Theme.border.withAlphaComponent(0.85).setStroke()
-        border.stroke()
     }
 
     // MARK: - Header
@@ -371,29 +407,91 @@ final class RootView: NSView {
         let statusRight = indexProgress != nil
             ? activity.minX - Theme.ls(8)
             : rect.maxX - Theme.ls(18)
-        let statusRect = CGRect(
-            x: statusRight - Theme.ls(202),
-            y: rect.minY + Theme.ls(8),
-            width: Theme.ls(202),
-            height: Theme.ls(12)
-        )
 
+        // One right-aligned line: "312.4 GB FREE  ·  12 RESULTS". The free
+        // space stays visible in every state; the result count follows it.
+        let status: String
+        let statusColor: NSColor
         if let statusOverride {
-            drawStatus(statusOverride, in: statusRect, color: Theme.accent)
-        } else if let progress = indexProgress, progress.total > 0 {
+            status = statusOverride
+            statusColor = Theme.accent
+        } else if indexProgress != nil {
+            status = ""
+            statusColor = Theme.textFaint
+        } else if isSearching && resultCount == 0 {
+            status = "SEARCHING"
+            statusColor = Theme.accentDim
+        } else if resultCount > 0 {
+            status = "\(resultCount) RESULTS"
+            statusColor = isSearching ? Theme.accentDim : Theme.textFaint
+        } else {
+            status = ""
+            statusColor = Theme.textFaint
+        }
+        drawFooterStatusLine(status: status, statusRight: statusRight, footer: rect, color: statusColor)
+
+        if let progress = indexProgress, progress.total > 0, statusOverride == nil {
             let progressText = "SCAN \(CSLFormat.compact(progress.scanned))/\(CSLFormat.compact(progress.total))"
             drawStatus(progressText, in: Layout.footerProgressRect(in: bounds), color: Theme.accentDim)
-        } else {
-            let status: String
-            if isSearching && resultCount == 0 {
-                status = "SEARCHING"
-            } else if resultCount > 0 {
-                status = "\(resultCount) RESULTS"
-            } else {
-                status = ""
+        }
+    }
+
+    /// Draws the storage readout, the separator and the result count as one
+    /// right-aligned line and remembers the readout's rect for hover and clicks.
+    private func drawFooterStatusLine(status: String, statusRight: CGFloat,
+                                      footer: CGRect, color: NSColor) {
+        let font = Theme.launcherDisplay(8.5)
+        func width(_ text: String) -> CGFloat {
+            text.isEmpty ? 0 : (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        let storage = storageText
+        let separator = (storage != nil && !status.isEmpty) ? "  ·  " : ""
+        let storageWidth = storage.map(width) ?? 0
+        let separatorWidth = width(separator)
+        let statusWidth = width(status)
+        let lineLeft = statusRight - storageWidth - separatorWidth - statusWidth
+        let top = footer.minY + Theme.ls(8)
+        let height = Theme.ls(12)
+
+        if let storage, storageWidth > 0 {
+            let rect = CGRect(x: lineLeft, y: top, width: storageWidth + 2, height: height)
+            storageRect = rect
+            if storageHovered {
+                let box = CGRect(
+                    x: rect.minX - Theme.ls(4),
+                    y: rect.minY - Theme.ls(2),
+                    width: rect.width + Theme.ls(6),
+                    height: rect.height + Theme.ls(4)
+                )
+                PixelDraw.frame(
+                    box,
+                    thickness: max(1, Theme.ls(1)),
+                    color: Theme.accentDim,
+                    notch: Theme.ls(2)
+                )
             }
-            guard !status.isEmpty else { return }
-            drawStatus(status, in: statusRect, color: isSearching ? Theme.accentDim : Theme.textFaint)
+            (storage as NSString).draw(
+                in: rect,
+                withAttributes: [
+                    .font: font,
+                    .foregroundColor: storageHovered ? Theme.accent : Theme.textDim
+                ]
+            )
+        } else {
+            storageRect = .zero
+        }
+
+        if !separator.isEmpty {
+            (separator as NSString).draw(
+                in: CGRect(x: lineLeft + storageWidth, y: top, width: separatorWidth + 1, height: height),
+                withAttributes: [.font: font, .foregroundColor: Theme.textFaint]
+            )
+        }
+        if !status.isEmpty {
+            (status as NSString).draw(
+                in: CGRect(x: statusRight - statusWidth, y: top, width: statusWidth + 2, height: height),
+                withAttributes: [.font: font, .foregroundColor: color]
+            )
         }
     }
 

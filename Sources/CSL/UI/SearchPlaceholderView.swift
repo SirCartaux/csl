@@ -8,7 +8,7 @@ final class SearchPlaceholderView: NSView {
         didSet { needsDisplay = true }
     }
 
-    private let leftInset: CGFloat = 4
+    var leftInset: CGFloat = 2 { didSet { if oldValue != leftInset { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }

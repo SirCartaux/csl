@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 // MARK: - Pixel slider
 
@@ -43,8 +44,7 @@ final class PixelSlider: NSView {
         // Hairline baseline plus the square thumb.
         PixelDraw.hLine(x: 0, y: 27, width: bounds.width, color: Theme.line)
         let thumb = CGRect(x: thumbX, y: 3, width: thumbWidth, height: 22).integral
-        PixelDraw.fill(thumb, Theme.bg)
-        PixelDraw.frame(thumb, thickness: 1, color: Theme.accent, notch: 2)
+        CSLChrome.rounded(thumb, radius: CSLAppearance.controlRadius, fill: Theme.bg, border: Theme.accent)
         PixelDraw.fill(
             CGRect(x: thumb.minX + 3, y: thumb.minY + 3, width: thumb.width - 6, height: thumb.height - 6),
             Theme.accent

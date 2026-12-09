@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 final class SettingsSidebarView: NSView {
     private let items: [(title: String, glyph: PixelGlyph)] = [
@@ -16,11 +17,15 @@ final class SettingsSidebarView: NSView {
     private let topInset: CGFloat = 18
 
     var selectedIndex: Int = 0 {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            feedback.update(in: self, rect: itemRect(at: selectedIndex).insetBy(dx: 6, dy: 2))
+        }
     }
 
     var onSelect: ((Int) -> Void)?
 
+    private let feedback = CSLSelectionFeedback()
     private var hoverIndex: Int?
 
     override var isFlipped: Bool { true }
@@ -35,7 +40,6 @@ final class SettingsSidebarView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        PixelDraw.fill(bounds, Theme.bgRaised)
         PixelDraw.fill(
             CGRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height),
             Theme.line
@@ -46,14 +50,8 @@ final class SettingsSidebarView: NSView {
             let selected = index == selectedIndex
             let hovered = index == hoverIndex
 
-            if selected {
-                PixelDraw.fill(rect, Theme.bgSelected)
-                PixelDraw.fill(
-                    CGRect(x: 0, y: rect.minY + 6, width: 3, height: rect.height - 12),
-                    Theme.accent
-                )
-            } else if hovered {
-                PixelDraw.fill(rect, Theme.bgSelected.withAlphaComponent(0.45))
+            if selected || hovered {
+                CSLChrome.selection(rect.insetBy(dx: 6, dy: 2), hovered: !selected)
             }
 
             let tint = selected ? Theme.accent : (hovered ? Theme.text : Theme.textDim)
@@ -78,7 +76,7 @@ final class SettingsSidebarView: NSView {
 
         // footer
         PixelDraw.hLine(x: 18, y: bounds.maxY - 52, width: bounds.width - 36, color: Theme.line)
-        ("v0.7.2" as NSString).draw(
+        ((Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "CSL") as NSString).draw(
             in: CGRect(x: 20, y: bounds.maxY - 42, width: 80, height: 12),
             withAttributes: [
                 .font: Theme.display(8.5),

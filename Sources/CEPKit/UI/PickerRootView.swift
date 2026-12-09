@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import QuartzCore
 
 /// Pure geometry for the picker. The view is flipped (origin top-left), so
@@ -91,9 +92,9 @@ enum Layout {
         let field = fieldRect(in: bounds)
         return CGRect(
             x: field.minX + 44,
-            y: field.minY + 12,
+            y: field.minY + 8,
             width: field.width - 44 - 46,
-            height: field.height - 22
+            height: field.height - 16
         )
     }
 
@@ -108,9 +109,7 @@ enum Layout {
     }
 }
 
-/// Draws the window chrome: hard pixel shadow, notched border, header, field
-/// rule, sidebar/grid surfaces and footer hints. The animated halo lives in
-/// GlowView above this view.
+/// Launcher-matched rounded chrome, layered surfaces and restrained amber rim.
 final class PickerRootView: NSView {
     var logoText = "CEP" {
         didSet { needsDisplay = true }
@@ -156,22 +155,15 @@ final class PickerRootView: NSView {
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.setFill()
+        dirtyRect.fill(using: .copy)
         let panel = Layout.panelRect(in: bounds)
-
-        // 1. hard pixel drop shadow
-        PixelDraw.fill(panel.offsetBy(dx: 4, dy: 4), Theme.shadow)
-
-        // 2. surface
-        PixelDraw.fill(panel, Theme.bg)
-
-        // 3. border (the animated halo/rim lives in GlowView above this view)
-        let borderColor = Theme.border.blended(withFraction: 0.16, of: Theme.accent) ?? Theme.border
-        PixelDraw.frame(panel, thickness: 1, color: borderColor, notch: 3)
-
-        drawHeader(panel: panel)
-        drawField(panel: panel)
-        drawBody(panel: panel)
-        drawFooter(panel: panel)
+        CSLChrome.panel(panel) {
+            drawHeader(panel: panel)
+            drawField(panel: panel)
+            drawBody(panel: panel)
+            drawFooter(panel: panel)
+        }
     }
 
     // MARK: - Header
@@ -289,15 +281,6 @@ final class PickerRootView: NSView {
             color: Theme.line
         )
 
-        // A very quiet dotted rule under the category header, so the grid
-        // still reads as a pixel list rather than a flat canvas.
-        PixelDraw.dottedLine(
-            x: gridHeader.minX + Theme.gridPadding,
-            y: gridHeader.maxY - 5,
-            width: max(0, gridHeader.width - 2 * Theme.gridPadding),
-            color: Theme.line.withAlphaComponent(0.55),
-            step: 5
-        )
 
     }
 
@@ -310,13 +293,12 @@ final class PickerRootView: NSView {
         var cursor = rect.minX + 18
         cursor = drawHint(key: "UP/DOWN", label: "NAVIGATE", at: cursor, centerY: rect.midY)
         cursor = drawHint(key: "ENTER", label: "SUBMIT", at: cursor, centerY: rect.midY)
-        cursor = drawHint(key: "CMD+CLICK", label: "PIN", at: cursor, centerY: rect.midY)
         _ = drawHint(key: "ESC", label: "CLOSE", at: cursor, centerY: rect.midY)
 
         let statusRect = CGRect(
-            x: rect.maxX - 252,
+            x: rect.maxX - 250,
             y: rect.minY + 8,
-            width: 234,
+            width: 232,
             height: 12
         )
 

@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import QuartzCore
 
 // MARK: - Button
@@ -101,8 +102,7 @@ class PixelButton: NSButton {
             border = Theme.danger.withAlphaComponent(0.55)
         }
 
-        PixelDraw.fill(bounds, background)
-        PixelDraw.frame(rect, thickness: 1, color: border, notch: 2)
+        CSLChrome.rounded(rect, radius: CSLAppearance.controlRadius, fill: background, border: border)
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
@@ -197,13 +197,8 @@ final class PixelField: NSView, NSTextFieldDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        PixelDraw.fill(bounds, Theme.bg)
-        PixelDraw.frame(
-            bounds.insetBy(dx: 0.5, dy: 0.5),
-            thickness: 1,
-            color: hasFocus ? Theme.accentDim : Theme.border,
-            notch: 2
-        )
+        CSLChrome.rounded(bounds.insetBy(dx: 0.5, dy: 0.5), radius: CSLAppearance.controlRadius,
+                          fill: Theme.bg, border: hasFocus ? Theme.accentDim : Theme.border)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -255,8 +250,8 @@ final class PixelProgressBar: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        PixelDraw.fill(bounds, Theme.bg)
-        PixelDraw.frame(bounds.insetBy(dx: 0.5, dy: 0.5), thickness: 1, color: Theme.border, notch: 2)
+        CSLChrome.rounded(bounds.insetBy(dx: 0.5, dy: 0.5), radius: CSLAppearance.controlRadius,
+                          fill: Theme.bg, border: Theme.border)
 
         let inner = bounds.insetBy(dx: 4, dy: 4).integral
         let count = 48
@@ -435,7 +430,7 @@ class SettingsRow: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if hovering {
-            PixelDraw.fill(bounds, Theme.bgSelected.withAlphaComponent(0.55))
+            CSLChrome.selection(bounds.insetBy(dx: 6, dy: 2), hovered: true)
         }
         PixelDraw.hLine(x: 0, y: bounds.maxY - 1, width: bounds.width, color: Theme.line)
     }

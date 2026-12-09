@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import QuartzCore
 
 struct SetupStatus: Equatable {
@@ -152,14 +153,13 @@ final class SetupRootView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let panel = SetupLayout.panelRect(in: bounds)
-        PixelDraw.fill(panel.offsetBy(dx: 4, dy: 4), Theme.shadow)
-        PixelDraw.fill(panel, Theme.bg)
-        let borderColor = Theme.border.blended(withFraction: 0.16, of: Theme.accent) ?? Theme.border
-        PixelDraw.frame(panel, thickness: 1, color: borderColor, notch: 3)
-
-        drawHeader(panel: panel)
-        drawRows(panel: panel)
-        drawFooter(panel: panel)
+        NSColor.clear.setFill()
+        dirtyRect.fill(using: .copy)
+        CSLChrome.panel(panel) {
+            drawHeader(panel: panel)
+            drawRows(panel: panel)
+            drawFooter(panel: panel)
+        }
     }
 
     private func drawHeader(panel: CGRect) {

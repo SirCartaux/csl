@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 // MARK: - Formatting
 
@@ -107,8 +108,7 @@ class SettingsSection: NSView {
     }
 
     func drawButtonBackground(_ rect: CGRect, color: NSColor, border: NSColor) {
-        PixelDraw.fill(rect, color)
-        PixelDraw.frame(rect.insetBy(dx: 0.5, dy: 0.5), thickness: 1, color: border, notch: 2)
+        CSLChrome.rounded(rect.insetBy(dx: 0.5, dy: 0.5), fill: color, border: border)
     }
 
     func openPanel(prompt: String, message: String) -> [URL] {
@@ -248,8 +248,7 @@ final class IndexProgressCard: NSView {
 }
 
 private func drawButtonBackground(_ rect: CGRect, color: NSColor, border: NSColor) {
-    PixelDraw.fill(rect, color)
-    PixelDraw.frame(rect.insetBy(dx: 0.5, dy: 0.5), thickness: 1, color: border, notch: 2)
+    CSLChrome.rounded(rect.insetBy(dx: 0.5, dy: 0.5), fill: color, border: border)
 }
 
 private func drawText(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat, font: CGFloat, color: NSColor, bold: Bool = false, align: NSTextAlignment = .left) {

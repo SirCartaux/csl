@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/launcher.png" alt="CSL 0.8.1 showing a search for design with ranked file results" width="900">
+  <img src="docs/readme/launcher.png" alt="CSL 0.9.0 showing a search for design with ranked file results" width="900">
   <br><sub>Pixel lettering. Warm amber. A quieter place to find your next thing.</sub>
 </p>
 
@@ -33,7 +33,7 @@
 **[Download the latest release →](https://github.com/SirCartaux/csl/releases/latest)**
 
 Download the app ZIP from the release, unzip it, and move **CSL.app** to
-**Applications**. Requires **macOS 14 Sonoma or newer**. The 0.8.1 app is universal:
+**Applications**. Requires **macOS 14 Sonoma or newer**. The 0.9.0 app is universal:
 Apple Silicon and Intel, in one download.
 
 1. Open CSL. It lives in your menu bar.
@@ -43,7 +43,7 @@ Apple Silicon and Intel, in one download.
 <details>
 <summary><strong>First launch, signing & permissions</strong></summary>
 
-The supplied 0.8.1 app is **ad-hoc signed and not notarized**. macOS may block the
+The supplied 0.9.0 app is **ad-hoc signed and not notarized**. macOS may block the
 first launch; use the system's **Open Anyway** option in Privacy & Security if
 shown. See the [installation guide](docs/GUIDE.md#installation) for details.
 
@@ -63,6 +63,11 @@ The [guide](docs/GUIDE.md#permissions) explains each permission.
 | `2+2` or `sqrt(2)` | Calculate inline and copy the answer. |
 | A clipboard search | Find text, links, images and files from your clipboard history. |
 | The **Fn / 🌐** key | Open the integrated character picker at the text cursor. |
+
+The footer always shows how much room is left on your startup disk, for example
+`312.4 GB FREE · 12 RESULTS`. Point at it to highlight it; click it to pick
+another mounted disk from a menu. The choice is remembered and the readout keeps
+updating while the window is open.
 
 ### Search the web, with less repetition.
 
@@ -145,6 +150,12 @@ background indexing keep the search field responsive.
 The character picker is a separate SwiftPM target linked into the same
 executable. [Explore the architecture →](docs/GUIDE.md#source-map)
 
+## Resumable file transfers
+
+Open **TRANSFERS…** in the menu bar menu or search **transfer**. CSL now includes a live throughput graph, remaining-time and storage estimates, a persistent queue, pause/resume and SHA-256 verification. The character picker uses the launcher's updated surfaces, rounded corners and restrained glow.
+
+With accessibility and Finder automation enabled, Finder **⌘V** copies and **⌥⌘V** moves through CSL. Low-space warnings offer an explicit override. Existing files are kept with a new copy name; moves send verified originals to Trash. See [Transfers](docs/transfers.md) for setup, recovery behavior and filesystem limitations.
+
 ## Build it yourself
 
 macOS 14+, Xcode Command Line Tools, Swift 6.x.
@@ -169,7 +180,7 @@ For live logs, use `./scripts/dev.sh`.
   <sub>Free. Public domain. Built for macOS.</sub>
 </p>
 
-<sub>Gallery: native CSL 0.8.1 AppKit views rendered with curated demo data, not
+<sub>Gallery: native CSL 0.9.0 AppKit views rendered with curated demo data, not
 captures of personal files or running processes. UI labels may be German;
 search supports German and English. Regenerate the gallery with
 <code>scripts/refresh-readme-media.sh</code>. Brand artwork is decorative.</sub>

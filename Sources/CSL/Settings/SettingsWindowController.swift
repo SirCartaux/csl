@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 enum SettingsTab: String, CaseIterable {
     case folders
@@ -100,6 +101,7 @@ final class SettingsWindowController: NSObject {
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
+        if let layer = rootView.layer { InteractionMotion.appear(on: layer, duration: CSLAppearance.selectionDuration) }
         rootView.startGlow()
         installKeyMonitor()
         Log.debug("settings shown")

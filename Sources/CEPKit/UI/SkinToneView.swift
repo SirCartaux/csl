@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 /// Six tiny hand swatches: default plus the five Unicode skin tones.
 /// The chosen tone is applied when an emoji is inserted; the database stores
@@ -83,10 +84,10 @@ final class SkinToneView: NSView {
             let isSelected = index == tone
             let isHovered = index == hovered
             if isSelected {
-                PixelDraw.fill(rect.insetBy(dx: -1, dy: -1), Theme.bgSelected)
-                PixelDraw.frame(rect.insetBy(dx: -1, dy: -1), thickness: 1, color: Theme.accent, notch: 2)
+                CSLChrome.rounded(rect.insetBy(dx: -1, dy: -1), radius: CSLAppearance.controlRadius,
+                                  fill: Theme.bgSelected, border: Theme.accent)
             } else if isHovered {
-                PixelDraw.frame(rect.insetBy(dx: -1, dy: -1), thickness: 1, color: Theme.borderBright, notch: 2)
+                CSLChrome.rounded(rect.insetBy(dx: -1, dy: -1), radius: CSLAppearance.controlRadius, border: Theme.borderBright)
             }
 
             let text = swatches[index] as NSString

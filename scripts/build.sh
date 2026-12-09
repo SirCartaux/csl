@@ -26,6 +26,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Fonts"
 
 cp "$BIN" "$APP/Contents/MacOS/CSL"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
 cp Resources/Fonts/*.ttf "$APP/Contents/Resources/Fonts/"
 cp Resources/Fonts/OFL.txt "$APP/Contents/Resources/Silkscreen-OFL.txt"
 cp Resources/CSL.icns "$APP/Contents/Resources/CSL.icns"
@@ -35,13 +36,11 @@ cp Resources/emoji.json "$APP/Contents/Resources/emoji.json"
 # Input Monitoring for the embedded character picker) across rebuilds.
 IDENTITY="${CSL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}"
 if [[ -n "${IDENTITY}" ]]; then
-  codesign --force --sign "$IDENTITY" --identifier com.henri.CSL --timestamp=none "$APP" >/dev/null 2>&1 || {
-    echo "warning: signing with '$IDENTITY' failed, falling back to ad-hoc"
-    codesign --force --sign - --identifier com.henri.CSL "$APP" >/dev/null 2>&1 || true
-  }
+  # A failed certificate signature must never silently switch TCC identity.
+  codesign --force --sign "$IDENTITY" --identifier com.henri.CSL --timestamp=none "$APP"
 else
-  codesign --force --sign - --identifier com.henri.CSL "$APP" >/dev/null 2>&1 || \
-    echo "warning: codesign failed (app still runs)"
+  codesign --force --sign - --identifier com.henri.CSL "$APP"
 fi
+codesign --verify --deep --strict "$APP"
 
 echo "built $APP"

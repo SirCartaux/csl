@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 extension NSColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
@@ -15,24 +16,24 @@ extension NSColor {
 /// Pixel lettering, warm cream and amber on calm, layered dark surfaces.
 enum Theme {
     // Surfaces
-    static let bg = NSColor(hex: 0x10121B)
-    static let bgRaised = NSColor(hex: 0x161925)
-    static let bgSelected = NSColor(hex: 0x222737)
+    static let bg = CSLAppearance.bg
+    static let bgRaised = CSLAppearance.raised
+    static let bgSelected = CSLAppearance.selected
     static let shadow = NSColor.black.withAlphaComponent(0.45)
 
     // Lines
-    static let line = NSColor(hex: 0x282D3D)
-    static let border = NSColor(hex: 0x3D455B)
-    static let borderBright = NSColor(hex: 0x62628A)
+    static let line = CSLAppearance.line
+    static let border = CSLAppearance.border
+    static let borderBright = CSLAppearance.borderBright
 
     // Type
-    static let text = NSColor(hex: 0xEDE6D6)
-    static let textDim = NSColor(hex: 0xA0A9BF)
-    static let textFaint = NSColor(hex: 0x76819B)
-    static let accent = NSColor(hex: 0xFFC24B)
-    static let accentDim = NSColor(hex: 0x9C7429)
-    static let danger = NSColor(hex: 0xFF6B6B)
-    static let success = NSColor(hex: 0x74E08A)
+    static let text = CSLAppearance.text
+    static let textDim = CSLAppearance.dim
+    static let textFaint = CSLAppearance.faint
+    static let accent = CSLAppearance.accent
+    static let accentDim = CSLAppearance.accentDim
+    static let danger = CSLAppearance.danger
+    static let success = CSLAppearance.success
 
     // Launcher metrics. `launcherScale` is driven by the resize handles;
     // everything visible in the launcher (layout, fonts, borders) multiplies
@@ -56,7 +57,7 @@ enum Theme {
     static let settingsInset: CGFloat = 32
     static let settingsWidth: CGFloat = 780
     static let settingsHeight: CGFloat = 600
-    static let settingsHeaderHeight: CGFloat = 48
+    static let settingsHeaderHeight: CGFloat = 32
     static let settingsSidebarWidth: CGFloat = 200
 
     static func display(_ size: CGFloat) -> NSFont { PixelFont.regular(size) }

@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 import ServiceManagement
 
 // MARK: - Row helpers
@@ -231,7 +232,7 @@ final class WebsiteRowView: SettingsRow {
             )
         } else {
             PixelDraw.fill(iconBox, Theme.bgRaised)
-            PixelDraw.frame(iconBox, thickness: 1, color: Theme.border, notch: 2)
+            CSLChrome.rounded(iconBox, border: Theme.border)
             PixelGlyph.globe.image(size: 18, color: Theme.textDim).draw(
                 in: CGRect(x: iconBox.minX + 6, y: iconBox.minY + 6, width: 18, height: 18)
             )

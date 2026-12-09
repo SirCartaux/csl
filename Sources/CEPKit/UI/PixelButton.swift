@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 /// Small notched pixel button used by the setup window.
 final class PixelButton: NSView {
@@ -27,6 +28,7 @@ final class PixelButton: NSView {
         self.title = title
         self.style = style
         super.init(frame: .zero)
+        wantsLayer = true
         toolTip = title
     }
 
@@ -61,12 +63,14 @@ final class PixelButton: NSView {
     override func mouseExited(with event: NSEvent) {
         hovered = false
         pressed = false
+        animatePress(false)
         needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         pressed = true
+        animatePress(true)
         needsDisplay = true
     }
 
@@ -74,10 +78,20 @@ final class PixelButton: NSView {
         guard isEnabled else { return }
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         pressed = false
+        animatePress(false)
         needsDisplay = true
         if inside {
             onClick?()
         }
+    }
+
+    private func animatePress(_ down: Bool) {
+        guard CSLAppearance.motionEnabled, let layer else { return }
+        let press = CABasicAnimation(keyPath: "transform.scale")
+        press.fromValue = down ? 1 : 0.97
+        press.toValue = down ? 0.97 : 1
+        press.duration = CSLAppearance.hoverDuration
+        layer.add(press, forKey: "buttonPress")
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -87,6 +101,8 @@ final class PixelButton: NSView {
         let fill: NSColor
         if !isEnabled {
             fill = Theme.bgRaised.withAlphaComponent(0.4)
+        } else if style == .accent {
+            fill = pressed ? Theme.accentDim : Theme.accent
         } else if pressed {
             fill = Theme.bgSelected
         } else if hovered {
@@ -95,8 +111,7 @@ final class PixelButton: NSView {
             fill = Theme.bgRaised
         }
 
-        PixelDraw.fill(rect, fill)
-        PixelDraw.frame(rect, thickness: 1, color: border, notch: 2)
+        CSLChrome.rounded(rect, radius: CSLAppearance.controlRadius, fill: fill, border: border)
 
         if style == .accent, isEnabled {
             PixelDraw.fill(CGRect(x: rect.minX + 3, y: rect.minY, width: 2, height: 1), Theme.accent)
@@ -105,7 +120,7 @@ final class PixelButton: NSView {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: Theme.display(8.5),
             .foregroundColor: isEnabled
-                ? (style == .accent ? Theme.accent : (style == .danger ? Theme.danger : Theme.text))
+                ? (style == .accent ? Theme.bg : (style == .danger ? Theme.danger : Theme.text))
                 : Theme.textFaint
         ]
         let text = title as NSString

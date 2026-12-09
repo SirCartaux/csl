@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 /// Small clipboard button in the launcher header, immediately left of the
 /// CMD+SPACE cap.
@@ -71,8 +72,8 @@ final class ClipboardHeaderButton: NSView {
         let border = active || hovered ? Theme.accent : Theme.border
         let color = active || hovered ? Theme.accent : Theme.textDim
 
-        PixelDraw.fill(bounds, fill)
-        PixelDraw.frame(bounds.insetBy(dx: 0.5, dy: 0.5), thickness: max(1, Theme.ls(1)), color: border, notch: Theme.ls(2))
+        CSLChrome.rounded(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Theme.ls(CSLAppearance.controlRadius),
+                          fill: fill, border: border, width: max(1, Theme.ls(1)))
 
         let label = "CLIP" as NSString
         let font = Theme.launcherDisplay(6.5)

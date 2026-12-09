@@ -83,7 +83,9 @@ final class ProcessCommandTests: XCTestCase {
         XCTAssertTrue(delegate.results.allSatisfy { $0.id.hasPrefix("process:restart:") })
         XCTAssertEqual(snapshots, 1)
         engine.search("g ")
-        XCTAssertTrue(delegate.results.isEmpty)
+        // Prior web queries may legitimately appear as suggestions here; the
+        // test cares that no process result leaks into the shortcut mode.
+        XCTAssertFalse(delegate.results.contains { $0.id.hasPrefix("process:") })
         XCTAssertFalse(delegate.searching)
         XCTAssertFalse(provider.isActive)
         engine.search("STOP no such program")

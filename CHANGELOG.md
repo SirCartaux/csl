@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0 — 2026-12-09
+
+### Typing works again
+- Activate the app when the launcher or the character picker appears. Current macOS no longer delivers keystrokes to a non-activating panel while another app owns the keyboard: the field showed a caret but every key went to the previous app.
+- Retry focusing the search field once the window is key, and focus it whenever the panel becomes key, so a cold open cannot leave the field deaf.
+- The character picker's field is editable again. Assigning the centred cell had reset the editability, so Fn opened the picker without accepting a query.
+
+### Free space in the footer
+- The launcher footer reads `1015.0 GB FREE · 12 RESULTS`, one decimal, using the capacity macOS reports for important usage.
+- Hovering the readout highlights it with a pixel frame and an amber label; clicking opens a menu of mounted disks with their free space and the current choice ticked.
+- The choice is stored in `settings.json` and restored on the next launch. A disk that is not mounted falls back to the startup disk until it returns. The readout refreshes every five seconds while the window is open.
+
+### Transfers
+- New transfer window with a queue, throughput graph and ETA. Copy or move files with destination checks, SHA-256 verification, metadata via `copyfile`, atomic publication and resumable journals.
+- Finder integration through Accessibility: ⌘V copies and ⌥⌘V moves with CSL while native shortcuts keep working. Enable or disable it from the menu bar; without accessibility access CSL intercepts nothing.
+
+### Shared design system and permissions
+- Extract the appearance and view primitives into the `CSLDesign` module so the launcher and the picker share one implementation.
+- Recover missing Accessibility and Input Monitoring permissions in place instead of failing silently.
+- Add a privacy manifest and describe every collected value.
+
 ## 0.8.1 — 2026-11-11
 
 ### Local suggestions and keyboard flow

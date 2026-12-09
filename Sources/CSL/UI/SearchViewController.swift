@@ -68,6 +68,7 @@ final class SearchViewController: NSViewController {
     private var draggedResult: SearchResult?
     private var deferredResults: (results: [SearchResult], isSearching: Bool, query: String)?
     private var deferredIndexProgress: (scanned: Int, total: Int, done: Bool)?
+    private var storageTimer: Timer?
 
     var isPreviewing: Bool { previewIsOpen }
     private(set) var isPresentingAliasPrompt = false
@@ -103,6 +104,9 @@ final class SearchViewController: NSViewController {
         buildList()
         rootView.onOutsideClick = { [weak self] in
             self?.onClose?()
+        }
+        rootView.onStorageClick = { [weak self] in
+            self?.showStorageMenu()
         }
         rootView.addSubview(scrollView)
         clipboardView.isHidden = true
@@ -218,18 +222,19 @@ final class SearchViewController: NSViewController {
         functionGraph.needsDisplay = true
         searchField.frame = CGRect(
             x: panel.minX + Theme.ls(44),
-            y: fieldRect.minY + Theme.ls(12),
+            y: fieldRect.midY - Theme.ls(30) / 2,
             width: max(80, panel.width - Theme.ls(44) - Theme.ls(18)),
             height: Theme.ls(30)
         )
         placeholderView.frame = searchField.frame
+        placeholderView.leftInset = searchField.cell?.titleRect(forBounds: searchField.bounds).minX ?? 0
         searchActivity.frame = Layout.footerActivityRect(in: bounds)
         let field = Layout.fieldRect(in: bounds)
         let promptUnit = Theme.ls(3)
         let promptPadding = Theme.ls(4)
         searchPrompt.frame = CGRect(
             x: field.minX + Theme.ls(20) - promptPadding,
-            y: field.minY + Theme.ls(20) - promptPadding,
+            y: field.midY - promptUnit * 5 / 2 - promptPadding,
             width: promptUnit * 4 + promptPadding * 2,
             height: promptUnit * 5 + promptPadding * 2
         )
@@ -360,6 +365,7 @@ final class SearchViewController: NSViewController {
 
     func prepareForPresentation() {
         restoreLaunchPresentation()
+        startStorageRefresh()
         commandRecognition.stop()
         completionView.isHidden = true
         rootView.hasCompletion = false
@@ -453,6 +459,7 @@ final class SearchViewController: NSViewController {
     }
 
     func animatePixelClose(completion: @escaping () -> Void) {
+        stopStorageRefresh()
         guard animationsEnabled, view.window?.isVisible == true, let layer = rootView.layer else {
             completion(); return
         }
@@ -1292,7 +1299,10 @@ final class SearchViewController: NSViewController {
             searchPrompt.stop()
             view.layoutSubtreeIfNeeded()
             tableView.scrollRowToVisible(index)
-            let rect = rootView.convert(tableView.rect(ofRow: index), from: tableView)
+            tableView.layoutSubtreeIfNeeded()
+            let source = rootView.convert(tableView.rect(ofRow: index), from: tableView)
+            let list = Layout.listRect(in: rootView.bounds)
+            let rect = CGRect(x: list.minX, y: source.minY, width: list.width, height: Theme.rowHeight)
             launchHiddenViews = rootView.subviews.map { ($0, $0.isHidden) }
             launchHiddenViews.forEach { $0.0.isHidden = true }
             rootView.showsOnlyLaunchingResult = true
@@ -1332,6 +1342,7 @@ final class SearchViewController: NSViewController {
         launchHiddenViews.forEach { $0.0.isHidden = $0.1 }
         launchHiddenViews.removeAll()
         rootView.showsOnlyLaunchingResult = false
+        rootView.needsLayout = true
         if wasIsolated {
             launchingResultID = nil
             searchField.isEditable = true
@@ -1649,6 +1660,69 @@ extension SearchViewController: NSTextFieldDelegate {
             completionView.isHidden = true
             return false
         }
+    }
+}
+
+// MARK: - Footer storage
+
+extension SearchViewController {
+    /// "312.4 GB FREE" for the disk chosen in the footer menu.
+    func refreshStorageReadout() {
+        guard let volume = VolumeSpace.selected(path: SettingsStore.shared.footerVolumePath) else {
+            rootView.storageText = nil
+            return
+        }
+        rootView.storageText = VolumeSpace.label(volume.freeBytes) + " FREE"
+    }
+
+    private func startStorageRefresh() {
+        refreshStorageReadout()
+        storageTimer?.invalidate()
+        // Free space changes slowly; five seconds is enough and costs a single
+        // volume lookup per tick.
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            self?.refreshStorageReadout()
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        storageTimer = timer
+    }
+
+    private func stopStorageRefresh() {
+        storageTimer?.invalidate()
+        storageTimer = nil
+    }
+
+    /// Dropdown with every mounted disk; the current choice is ticked and the
+    /// pick is saved immediately.
+    @objc private func showStorageMenu() {
+        let app = NSApp.delegate as? AppDelegate
+        app?.footerMenuIsOpen = true
+        defer { app?.footerMenuIsOpen = false }
+
+        let selectedPath = VolumeSpace.selected(path: SettingsStore.shared.footerVolumePath)?.path
+        let menu = NSMenu()
+        let volumes = VolumeSpace.volumes()
+        if volumes.isEmpty {
+            let empty = NSMenuItem(title: "KEINE LAUFWERKE", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        }
+        for volume in volumes {
+            let title = volume.name + "  —  " + VolumeSpace.label(volume.freeBytes) + " FREE"
+            let item = NSMenuItem(title: title, action: #selector(chooseStorageVolume(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = volume.path
+            item.state = volume.path == selectedPath ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    @objc private func chooseStorageVolume(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        SettingsStore.shared.footerVolumePath = path
+        refreshStorageReadout()
     }
 }
 

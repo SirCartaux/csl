@@ -145,9 +145,10 @@ final class GlobeKeyMonitor {
     func stop() {
         if let fallbackTap {
             CGEvent.tapEnable(tap: fallbackTap, enable: false)
+            CFMachPortInvalidate(fallbackTap)
         }
         if let fallbackSource {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), fallbackSource, .commonModes)
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), fallbackSource, .commonModes)
         }
         fallbackTap = nil
         fallbackSource = nil
@@ -338,7 +339,10 @@ final class GlobeKeyMonitor {
                       hardwareFnAvailable: Bool, at time: CFTimeInterval = CACurrentMediaTime()) {
         // Only a real Fn modifier transition can start/end a tap. Function-key
         // events can carry the Fn flag themselves; they are never Fn taps.
-        if !hardwareFnAvailable, type == .flagsChanged, keyCode == 63 {
+        // A device exposing Fn does not guarantee usable HID reports. Accept
+        // real physical Fn transitions from either source; state guards dedupe
+        // HID + event-tap delivery for the same press/release.
+        if type == .flagsChanged, keyCode == 63 {
             if flags.contains(.maskSecondaryFn) {
                 fnPressed(at: time)
             } else {

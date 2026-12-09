@@ -16,6 +16,20 @@ final class CommandProvider {
 
     private lazy var commands: [Command] = [
         Command(
+            id: "cmd:emoji", title: "EMOJI & SYMBOLE", subtitle: "CSL CHARACTER PICKER ÖFFNEN",
+            keywords: ["emoji", "emojis", "zeichen", "symbole", "symbols", "character picker"],
+            glyph: .smiley,
+            action: .run { NotificationCenter.default.post(name: .cslOpenEmojiPicker, object: nil) },
+            showsWhenEmpty: false
+        ),
+        Command(
+            id: "cmd:transfers", title: "TRANSFERS", subtitle: "KOPIEREN, VERSCHIEBEN, FORTSETZEN",
+            keywords: ["transfer", "transfers", "kopieren", "verschieben", "fortsetzen", "copy", "move"],
+            glyph: .folder,
+            action: .run { NotificationCenter.default.post(name: .cslOpenTransfers, object: nil) },
+            showsWhenEmpty: false
+        ),
+        Command(
             id: "cmd:sleep",
             title: "SLEEP",
             subtitle: "SUSPEND THE MAC",
@@ -165,4 +179,8 @@ enum Shell {
             }
         }
     }
+}
+
+extension Notification.Name {
+    static let cslOpenEmojiPicker = Notification.Name("csl.openEmojiPicker")
 }

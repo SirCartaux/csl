@@ -1,4 +1,5 @@
 import AppKit
+import CSLDesign
 
 extension NSColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
@@ -11,47 +12,43 @@ extension NSColor {
     }
 }
 
-/// All colours, fonts and metrics in one place.
-///
-/// The palette is deliberately shared verbatim with CSL: warm cream on
-/// near-black with a single amber accent, hard edges, no blur and no rounded
-/// corners. CEP is meant to read as a sibling of the launcher.
+/// Shared launcher palette, soft surfaces and compact pixel typography.
 enum Theme {
     // Surfaces
-    static let bg = NSColor(hex: 0x0E0E16)
-    static let bgRaised = NSColor(hex: 0x13131E)
-    static let bgSelected = NSColor(hex: 0x1D1D2C)
+    static let bg = CSLAppearance.bg
+    static let bgRaised = CSLAppearance.raised
+    static let bgSelected = CSLAppearance.selected
     static let shadow = NSColor.black.withAlphaComponent(0.45)
 
     // Lines
-    static let line = NSColor(hex: 0x24243A)
-    static let border = NSColor(hex: 0x3B3B55)
-    static let borderBright = NSColor(hex: 0x62628A)
+    static let line = CSLAppearance.line
+    static let border = CSLAppearance.border
+    static let borderBright = CSLAppearance.borderBright
 
     // Type
-    static let text = NSColor(hex: 0xEDE6D6)
-    static let textDim = NSColor(hex: 0x9A9AB4)
-    static let textFaint = NSColor(hex: 0x5E5E7A)
-    static let accent = NSColor(hex: 0xFFC24B)
-    static let accentDim = NSColor(hex: 0x9C7429)
-    static let danger = NSColor(hex: 0xFF6B6B)
-    static let success = NSColor(hex: 0x74E08A)
+    static let text = CSLAppearance.text
+    static let textDim = CSLAppearance.dim
+    static let textFaint = CSLAppearance.faint
+    static let accent = CSLAppearance.accent
+    static let accentDim = CSLAppearance.accentDim
+    static let danger = CSLAppearance.danger
+    static let success = CSLAppearance.success
 
     // Panel geometry. The glow lives in the 32 pt transparent inset around
     // the panel; everything visible is drawn inside `panelWidth` × `panelHeight`.
     static let panelInset: CGFloat = 32
-    static let panelWidth: CGFloat = 660
-    static let panelHeight: CGFloat = 400
+    static let panelWidth: CGFloat = 700
+    static let panelHeight: CGFloat = 420
 
     static var windowWidth: CGFloat { panelWidth + 2 * panelInset }
     static var windowHeight: CGFloat { panelHeight + 2 * panelInset }
 
     static let headerHeight: CGFloat = 32
-    static let fieldHeight: CGFloat = 52
+    static let fieldHeight: CGFloat = 54
     static let footerHeight: CGFloat = 28
     static var bodyHeight: CGFloat { panelHeight - headerHeight - fieldHeight - footerHeight }
 
-    static let sidebarWidth: CGFloat = 112
+    static let sidebarWidth: CGFloat = 144
     static let sidebarRowHeight: CGFloat = 22
     static let sidebarPadding: CGFloat = 12
 
