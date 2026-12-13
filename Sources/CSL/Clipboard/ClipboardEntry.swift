@@ -70,7 +70,8 @@ struct ClipboardEntry: Codable, Identifiable {
     }
 
     var imageURL: URL? {
-        guard kind == .image, let blobName else { return nil }
+        guard kind == .image, let blobName, !blobName.isEmpty,
+              blobName != ".", blobName != "..", !blobName.contains("/"), !blobName.contains("\0") else { return nil }
         return AppPaths.clipboardBlobsDirectory.appendingPathComponent(blobName)
     }
 }

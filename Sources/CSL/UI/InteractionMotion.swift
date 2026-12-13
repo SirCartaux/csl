@@ -10,6 +10,9 @@ enum InteractionMotion {
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
+    static var openDuration: TimeInterval { min(0.48, max(0.12, 0.24 / SettingsStore.shared.pixelAnimationSpeed)) }
+    static var closeDuration: TimeInterval { min(0.28, max(0.07, 0.14 / SettingsStore.shared.pixelAnimationSpeed)) }
+
     static func transition(_ changes: () -> Void, duration: TimeInterval = 0.18) {
         CATransaction.begin()
         CATransaction.setDisableActions(!enabled)

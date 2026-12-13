@@ -31,6 +31,11 @@ cp Resources/Fonts/*.ttf "$APP/Contents/Resources/Fonts/"
 cp Resources/Fonts/OFL.txt "$APP/Contents/Resources/Silkscreen-OFL.txt"
 cp Resources/CSL.icns "$APP/Contents/Resources/CSL.icns"
 cp Resources/emoji.json "$APP/Contents/Resources/emoji.json"
+# The pinned ZIP decoder is linked statically; ship its license and privacy resource.
+ZIP_SOURCE=".build/checkouts/ZIPFoundation"
+if [[ "$ARCHITECTURES" == "universal" ]]; then ZIP_SOURCE="$ARM_SCRATCH/checkouts/ZIPFoundation"; fi
+cp "$ZIP_SOURCE/LICENSE" "$APP/Contents/Resources/ZIPFoundation-LICENSE"
+cp "$ZIP_SOURCE/Sources/ZIPFoundation/Resources/PrivacyInfo.xcprivacy" "$APP/Contents/Resources/ZIPFoundation-PrivacyInfo.xcprivacy"
 
 # A stable Apple Development signature keeps TCC permissions (Accessibility /
 # Input Monitoring for the embedded character picker) across rebuilds.

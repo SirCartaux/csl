@@ -32,6 +32,8 @@ final class PickerViewController: NSViewController, NSTextFieldDelegate {
     private var lastGridWidth: CGFloat = 0
     private var hoveredItem: EmojiItem?
     private var didBuild = false
+    private var searchOperation: Operation?
+    private var searchGeneration = 0
 
     private var isSearching: Bool {
         !searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -163,6 +165,8 @@ final class PickerViewController: NSViewController, NSTextFieldDelegate {
     }
 
     func prepareForHide() {
+        searchOperation?.cancel()
+        searchGeneration += 1
         effectsView.stop()
         glowView.stopPulse()
         prompt.stop()
@@ -245,12 +249,26 @@ final class PickerViewController: NSViewController, NSTextFieldDelegate {
 
     // MARK: - Refresh
 
-    private func refresh(resetSelection: Bool) {
+    private func refresh(resetSelection: Bool, asynchronous: Bool = false) {
         guard isViewLoaded else { return }
         let query = searchField.stringValue
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searching = !trimmed.isEmpty
 
+        searchOperation?.cancel()
+        searchGeneration += 1
+        if searching && asynchronous {
+            let generation = searchGeneration
+            // Clear stale results so a click cannot insert an emoji from the old query.
+            grid.setItems([], resetSelection: true)
+            grid.emptyTitle = "SEARCHING"
+            grid.emptySubtitle = ""
+            searchOperation = store.searchAsync(trimmed) { [weak self] items in
+                guard let self, self.searchGeneration == generation else { return }
+                self.apply(items, query: query, resetSelection: resetSelection)
+            }
+            return
+        }
         let items: [EmojiItem]
         if searching {
             items = store.search(trimmed)
@@ -261,6 +279,13 @@ final class PickerViewController: NSViewController, NSTextFieldDelegate {
             gridHeader.title = category.longTitle
         }
 
+        apply(items, query: query, resetSelection: resetSelection)
+    }
+
+    private func apply(_ items: [EmojiItem], query: String, resetSelection: Bool) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searching = !trimmed.isEmpty
+        gridHeader.title = searching ? "SEARCH  \"\(trimmed.uppercased())\"" : category.longTitle
         if !store.isLoaded {
             grid.emptyTitle = "LOADING CHARACTERS"
             grid.emptySubtitle = "ONE MOMENT"
@@ -352,7 +377,7 @@ final class PickerViewController: NSViewController, NSTextFieldDelegate {
         clearButton.isHidden = searchField.stringValue.isEmpty
         prompt.pulse()
         effectsView.inputPulse()
-        refresh(resetSelection: true)
+        refresh(resetSelection: true, asynchronous: true)
     }
 
     // MARK: - Actions

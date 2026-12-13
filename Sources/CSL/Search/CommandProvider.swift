@@ -23,8 +23,8 @@ final class CommandProvider {
             showsWhenEmpty: false
         ),
         Command(
-            id: "cmd:transfers", title: "TRANSFERS", subtitle: "KOPIEREN, VERSCHIEBEN, FORTSETZEN",
-            keywords: ["transfer", "transfers", "kopieren", "verschieben", "fortsetzen", "copy", "move"],
+            id: "cmd:transfers", title: "TRANSFERS", subtitle: "KOPIEREN, VERSCHIEBEN, ZIP ENTPACKEN",
+            keywords: ["transfer", "transfers", "kopieren", "verschieben", "fortsetzen", "copy", "move", "zip", "entpacken", "unzip", "extract"],
             glyph: .folder,
             action: .run { NotificationCenter.default.post(name: .cslOpenTransfers, object: nil) },
             showsWhenEmpty: false

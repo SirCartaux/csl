@@ -4,7 +4,7 @@
 
 ## Installation
 
-Download the app ZIP from the [latest release](https://github.com/SirCartaux/csl/releases/latest), unzip it and move CSL.app to /Applications. Requires macOS 14 or newer. The supplied 0.8.1 app is universal (Apple Silicon and Intel), ad-hoc signed, and not notarized. If macOS blocks it, use Privacy & Security → Open Anyway when available. Older macOS versions may offer a context-menu Open action. Only open a build you trust.
+Download the app ZIP from the [latest release](https://github.com/SirCartaux/csl/releases/latest), unzip it and move CSL.app to /Applications. Requires macOS 14 or newer. The release app is universal (Apple Silicon and Intel), ad-hoc signed, and not notarized. If macOS blocks it, use Privacy & Security → Open Anyway when available. Older macOS versions may offer a context-menu Open action. Only open a build you trust.
 
 ## Permissions
 

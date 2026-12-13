@@ -1,13 +1,16 @@
 import AppKit
 import SwiftUI
 import CSLDesign
+import UniformTypeIdentifiers
 
 final class TransferWindowController: NSWindowController {
     static let shared = TransferWindowController()
     private let model = TransferWindowModel()
+    private let status = TransferStatusController()
+    private var trackedID: UUID?
 
     private init() {
-        let window = TransferPanel(contentRect: NSRect(x: 0, y: 0, width: 1104, height: 804),
+        let window = TransferPanel(contentRect: NSRect(x: 0, y: 0, width: 1024, height: 764),
                               styleMask: [.borderless, .resizable, .miniaturizable],
                               backing: .buffered, defer: false)
         window.title = "CSL Transfers"
@@ -17,20 +20,37 @@ final class TransferWindowController: NSWindowController {
         window.backgroundColor = .clear
         window.hasShadow = false
         window.acceptsMouseMovedEvents = true
-        window.minSize = NSSize(width: 1004, height: 684)
+        window.minSize = NSSize(width: 924, height: 684)
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("CSLTransfers")
         window.center()
         super.init(window: window)
         window.contentView = NSHostingView(rootView: TransferWindowSurface(model: model))
-        TransferCenter.shared.onChange = { [weak model] in model?.refresh() }
-        TransferCenter.shared.onAttention = { [weak self] in self?.show() }
+        TransferCenter.shared.onStart = { [weak self] id in
+            self?.trackedID = id
+            self?.window?.orderOut(nil)
+            self?.updateStatus()
+        }
+        TransferCenter.shared.onChange = { [weak self] in
+            self?.model.snapshots = TransferCenter.shared.snapshots
+            self?.updateStatus()
+        }
         FinderTransferBridge.shared.onStatus = { [weak model] in model?.refresh() }
         model.refresh()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    private func updateStatus() {
+        guard let id = trackedID, let snapshot = TransferCenter.shared.snapshots.first(where: { $0.journal.id == id }) else { return }
+        status.display(snapshot)
+        if snapshot.journal.phase.finished { trackedID = nil }
+    }
+
     func show() {
+        if TransferCenter.shared.activeID == nil {
+            trackedID = nil
+            status.panel.orderOut(nil)
+        }
         model.refresh()
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
@@ -40,7 +60,7 @@ final class TransferWindowController: NSWindowController {
     func begin(sources: [URL], mode: TransferMode, destination: URL) {
         do {
             try TransferCenter.shared.begin(sources: sources, destination: destination, mode: mode)
-            show()
+            window?.orderOut(nil)
         } catch { showError(error.localizedDescription) }
     }
 
@@ -67,7 +87,7 @@ final class TransferWindowModel: ObservableObject {
     }
 }
 
-private enum TransferStyle {
+enum TransferStyle {
     static let bg = Color(nsColor: Theme.bg)
     static let raised = Color(nsColor: Theme.bgRaised)
     static let selected = Color(nsColor: Theme.bgSelected)
@@ -82,7 +102,8 @@ private enum TransferStyle {
     static func phase(_ phase: TransferPhase) -> Color {
         switch phase {
         case .completed: return green
-        case .failed: return red
+        case .failed, .cleanupRequired: return red
+        case .cancelled: return dim
         default: return amber
         }
     }
@@ -100,7 +121,7 @@ struct TransferDashboard: View {
     @Namespace private var selectionSpace
     @State private var selected: UUID?
     @Environment(\.transferSnapshotRendering) private var snapshotRendering
-    @State private var move = false
+    @State private var mode: TransferMode = .copy
     @State private var hoveringDrop = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var item: TransferSnapshot? {
@@ -150,10 +171,11 @@ struct TransferDashboard: View {
                 }.clipShape(RoundedRectangle(cornerRadius: CSLAppearance.panelRadius))
             }
         }
+        .onChange(of: model.snapshots.first?.journal.id) { _, id in if let id { selected = id } }
         .onExitCommand { if model.errorMessage != nil { model.errorMessage = nil } else { NSApp.keyWindow?.orderOut(nil) } }
         .onDrop(of: [.fileURL], isTargeted: $hoveringDrop) { providers in
             // Capture mode on main, then gather URLs without reordering them.
-            let mode: TransferMode = move ? .move : .copy
+            let mode = self.mode
             let group = DispatchGroup()
             let collector = DropCollector()
             for provider in providers {
@@ -175,7 +197,7 @@ struct TransferDashboard: View {
             Text("TRANSFER STUDIO").font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.faint)
             Spacer()
             CSLPixelIcon(.shield).foregroundStyle(TransferStyle.green)
-            Text("FORTSETZBAR · SHA-256").font(TransferStyle.pixel(7.5)).foregroundStyle(TransferStyle.dim)
+            Text("KOPIEREN · VERSCHIEBEN · ZIP").font(TransferStyle.pixel(7.5)).foregroundStyle(TransferStyle.dim)
             Button { NSApp.keyWindow?.miniaturize(nil) } label: { Text("_") }.help("Minimieren")
             Button { NSApp.keyWindow?.orderOut(nil) } label: { CSLPixelIcon(.close, size: 10) }.help("Schließen")
         }
@@ -197,7 +219,7 @@ struct TransferDashboard: View {
                         Button { withAnimation(motion) { selected = snapshot.journal.id } } label: {
                             VStack(alignment: .leading, spacing: 9) {
                                 HStack {
-                                    CSLPixelIcon(snapshot.journal.mode == .move ? .move : .copy)
+                                    CSLPixelIcon(snapshot.journal.mode == .extract ? .folder : (snapshot.journal.mode == .move ? .move : .copy))
                                     Text(snapshot.journal.roots.first?.source.lastPathComponent ?? "Transfer").lineLimit(1)
                                     Spacer(minLength: 0)
                                 }.font(TransferStyle.pixel(10))
@@ -222,12 +244,13 @@ struct TransferDashboard: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("NEUER TRANSFER").font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.faint)
                 HStack(spacing: 3) {
-                    modeButton("Kopieren", moving: false)
-                    modeButton("Verschieben", moving: true)
+                    modeButton("KOPIE", value: .copy)
+                    modeButton("MOVE", value: .move)
+                    modeButton("ZIP", value: .extract)
                 }.padding(3).background(RoundedRectangle(cornerRadius: CSLAppearance.selectionRadius).fill(TransferStyle.bg))
-                Button(action: chooseSources) { CSLPixelLabel("Dateien auswählen", glyph: .plus).frame(maxWidth: .infinity) }
+                Button(action: chooseSources) { CSLPixelLabel(mode == .extract ? "ZIP auswählen" : "Dateien auswählen", glyph: .plus).frame(maxWidth: .infinity) }
                     .controlSize(.large)
-                Text("Dateien hierher ziehen oder im Finder ⌘V / ⌥⌘V verwenden.")
+                Text(mode == .extract ? "ZIP-Dateien hierher ziehen. Jedes Archiv erhält einen eigenen Zielordner." : "Dateien hierher ziehen. Im Finder: ⌘V kopiert, ⌥⌘V verschiebt.")
                     .font(TransferStyle.pixel(8.5)).foregroundStyle(TransferStyle.faint).lineSpacing(4)
             }.padding(18)
         }.background(TransferStyle.raised)
@@ -238,14 +261,14 @@ struct TransferDashboard: View {
         return VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 9) {
-                    Text(job.mode == .move ? "DATEIEN VERSCHIEBEN" : "DATEIEN KOPIEREN")
+                    Text(job.mode == .extract ? "ZIP ENTPACKEN" : (job.mode == .move ? "DATEIEN VERSCHIEBEN" : "DATEIEN KOPIEREN"))
                         .font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.faint)
                     Text(job.roots.count == 1 ? job.roots[0].source.lastPathComponent : "\(job.roots.count) Objekte")
                         .font(TransferStyle.pixel(19)).lineLimit(2)
                     HStack(spacing: 7) {
                         Rectangle().fill(TransferStyle.phase(job.phase)).frame(width: 6, height: 6)
                         Text(job.phase.title).font(TransferStyle.pixel(10)).foregroundStyle(TransferStyle.dim)
-                        if job.phase == .preparing || job.phase == .verifying {
+                        if job.phase == .preparing || job.phase == .verifying || job.phase == .cancelling {
                             CSLPixelSpinner()
                         }
                     }
@@ -258,13 +281,27 @@ struct TransferDashboard: View {
                     .animation(motion, value: snapshot.fraction)
                 Text("%").font(TransferStyle.pixel(12)).foregroundStyle(TransferStyle.faint).padding(.top, 23)
             }
+            if job.phase.canStart || job.phase == .completed { stageStrip(snapshot) }
             CSLPixelProgress(snapshot.fraction, tint: TransferStyle.phase(job.phase))
-                .frame(height: 7).animation(motion, value: snapshot.fraction)
+                .frame(height: 8).animation(motion, value: snapshot.fraction)
+            Text(job.phase.canStart ? "\(Int(snapshot.fraction * 100)) % DATEN · ABSCHLUSS NACH PRÜFUNG"
+                 : (job.phase == .completed ? "ABGESCHLOSSEN · DATEN GEPRÜFT" : job.phase.title.uppercased()))
+                .font(TransferStyle.pixel(7.5)).foregroundStyle(TransferStyle.faint)
             HStack(spacing: 10) {
-                metric("ÜBERTRAGEN", TransferEngine.bytes(job.copied), "von \(TransferEngine.bytes(job.total))")
-                metric("GESCHWINDIGKEIT", snapshot.speed > 0 ? TransferEngine.bytes(Int64(snapshot.speed)) + "/s" : "—", "Aktueller Durchsatz")
-                metric("RESTZEIT", TransferStyle.time(snapshot.remaining), "Aktiv: \(TransferStyle.time(job.elapsed))")
+                metric(job.mode == .extract ? "ENTPACKT" : "ÜBERTRAGEN", TransferEngine.bytes(job.copied), "von \(TransferEngine.bytes(job.total))")
+                metric("GESCHWINDIGKEIT", snapshot.speed > 0 ? TransferEngine.bytes(Int64(snapshot.speed)) + "/s" : "—", job.phase == .verifying ? "Prüfung läuft" : "Aktueller Durchsatz")
+                metric("DATEN-RESTZEIT", TransferStyle.time(snapshot.remaining), "Aktiv: \(TransferStyle.time(job.elapsed))")
             }
+            VStack(alignment: .leading, spacing: 13) {
+                pathRow("VON", job.roots.first?.source.deletingLastPathComponent().path ?? "—", .drive)
+                Rectangle().fill(TransferStyle.line).frame(height: 1)
+                pathRow("NACH", job.destination.path, .folder)
+                HStack {
+                    CSLPixelLabel("\(snapshot.finishedFiles) / \(snapshot.fileCount) geprüft", glyph: .shield)
+                    Spacer()
+                    if let available = job.available { Text("\(TransferEngine.bytes(available)) frei beim Start") }
+                }.font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.faint)
+            }.padding(17).background(card)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("DURCHSATZ").font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.dim)
@@ -272,20 +309,25 @@ struct TransferDashboard: View {
                     Text("Letzte \(snapshot.samples.count) Messwerte").font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.faint)
                     Text(TransferEngine.bytes(Int64(snapshot.samples.max() ?? 0)) + "/s max").font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.amber)
                 }
-                SpeedGraph(samples: snapshot.samples).frame(height: 85)
+                SpeedGraph(samples: snapshot.samples).frame(height: 64)
                     .accessibilityLabel("Durchsatzverlauf, maximal \(TransferEngine.bytes(Int64(snapshot.samples.max() ?? 0))) pro Sekunde")
             }.padding(17).background(card)
-            VStack(alignment: .leading, spacing: 13) {
-                pathRow("VON", job.roots.first?.source.deletingLastPathComponent().path ?? "—", .drive)
-                Rectangle().fill(TransferStyle.line).frame(height: 1)
-                pathRow("NACH", job.destination.path, .folder)
-                HStack {
-                    CSLPixelLabel("\(snapshot.finishedFiles) / \(snapshot.fileCount) Dateien geprüft", glyph: .shield)
-                    Spacer()
-                    if let available = job.available { Text("\(TransferEngine.bytes(available)) frei beim Start") }
-                }.font(TransferStyle.pixel(8)).foregroundStyle(TransferStyle.faint)
-            }.padding(17).background(card)
         }
+    }
+
+    private func stageStrip(_ snapshot: TransferSnapshot) -> some View {
+        let phase = snapshot.journal.phase
+        let active = phase == .completed ? 3 : (phase == .verifying ? 2 : (phase == .preparing ? 0 : 1))
+        let labels = ["VORBEREITEN", snapshot.journal.mode == .extract ? "ENTPACKEN" : "ÜBERTRAGEN", "PRÜFEN", "FERTIG"]
+        return HStack(spacing: 5) {
+            ForEach(0..<4) { index in
+                HStack(spacing: 5) {
+                    Rectangle().fill(index <= active ? TransferStyle.phase(phase) : TransferStyle.line).frame(width: 4, height: 4)
+                    Text(labels[index]).font(TransferStyle.pixel(7))
+                        .foregroundStyle(index == active ? TransferStyle.text : TransferStyle.faint)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.padding(.vertical, 7)
     }
 
     private func actions(_ snapshot: TransferSnapshot) -> some View {
@@ -299,14 +341,20 @@ struct TransferDashboard: View {
             HStack(spacing: 10) {
                 if job.phase.active {
                     Button { TransferCenter.shared.pause(job.id) } label: { CSLPixelLabel("Pausieren", glyph: .pause) }
+                        .buttonStyle(CSLButtonStyle(accent: true))
                 } else if job.phase == .waitingForSpace {
-                    Button("Speicher erneut prüfen") { TransferCenter.shared.resume(job.id) }
+                    Button("Erneut prüfen") { TransferCenter.shared.resume(job.id) }
                     Button("Trotzdem starten") { TransferCenter.shared.resume(job.id, forceSpace: true) }.buttonStyle(CSLButtonStyle(accent: true))
-                } else if job.phase != .completed {
+                } else if job.phase.canStart {
                     Button { TransferCenter.shared.resume(job.id) } label: { CSLPixelLabel("Fortsetzen", glyph: .play) }.buttonStyle(CSLButtonStyle(accent: true))
                 }
+                TransferCancelButton(job: job)
                 Spacer()
-                Button { NSWorkspace.shared.open(job.destination) } label: { CSLPixelLabel("Ziel öffnen", glyph: .move) }
+                Button {
+                    let published = job.roots.filter(\.published).map { job.destination.appendingPathComponent($0.name) }
+                    if published.isEmpty { NSWorkspace.shared.open(job.destination) }
+                    else { NSWorkspace.shared.activateFileViewerSelecting(published) }
+                } label: { CSLPixelLabel(job.phase == .completed ? "Im Finder zeigen" : "Ziel öffnen", glyph: .move) }
             }.controlSize(.large)
         }
     }
@@ -333,7 +381,7 @@ struct TransferDashboard: View {
         VStack(alignment: .leading, spacing: 25) {
             Text("DEINE DATEIEN. IM FLUSS.").font(TransferStyle.pixel(9)).foregroundStyle(TransferStyle.amber)
             Text("Mehr Einblick.\nSicher weiterkommen.").font(TransferStyle.pixel(26)).lineSpacing(4)
-            Text("Kopieren und Verschieben mit Live-Durchsatz, Prüfsummen und einem gespeicherten Fortschritt. Auch wenn ein Laufwerk einmal verschwindet.")
+            Text("Kopieren, Verschieben und ZIPs entpacken. Mit echtem Durchsatz, geprüften Dateien und einem Fortschritt, der Unterbrechungen übersteht.")
                 .font(TransferStyle.pixel(11)).foregroundStyle(TransferStyle.dim).lineSpacing(6).frame(maxWidth: 510, alignment: .leading)
             SpeedGraph(samples: []).frame(height: 110).padding(.vertical, 8)
             HStack(alignment: .top, spacing: 18) {
@@ -368,29 +416,30 @@ struct TransferDashboard: View {
             .background(TransferStyle.raised)
             .overlay(alignment: .top) { Rectangle().fill(TransferStyle.line).frame(height: 1) }
     }
-    private func modeButton(_ title: String, moving: Bool) -> some View {
-        Button { withAnimation(motion) { move = moving } } label: {
+    private func modeButton(_ title: String, value: TransferMode) -> some View {
+        Button { withAnimation(motion) { mode = value } } label: {
             Text(title).font(TransferStyle.pixel(8.5))
-                .foregroundStyle(move == moving ? TransferStyle.amber : TransferStyle.dim)
+                .foregroundStyle(mode == value ? TransferStyle.amber : TransferStyle.dim)
                 .frame(maxWidth: .infinity).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: CSLAppearance.controlRadius).fill(move == moving ? TransferStyle.selected : .clear))
-        }.buttonStyle(.plain).accessibilityAddTraits(move == moving ? .isSelected : [])
+                .background(RoundedRectangle(cornerRadius: CSLAppearance.controlRadius).fill(mode == value ? TransferStyle.selected : .clear))
+        }.buttonStyle(.plain).accessibilityAddTraits(mode == value ? .isSelected : [])
     }
 
     private func chooseSources() {
         let panel = NSOpenPanel()
-        panel.title = move ? "Dateien zum Verschieben auswählen" : "Dateien zum Kopieren auswählen"
+        panel.title = mode == .extract ? "ZIP-Dateien auswählen" : "Dateien zum \(mode.title) auswählen"
+        if mode == .extract { panel.allowedContentTypes = [.zip] }
         panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = true
+        panel.canChooseDirectories = mode != .extract
         panel.canChooseFiles = true
         guard panel.runModal() == .OK else { return }
-        chooseDestination(panel.urls, mode: move ? .move : .copy)
+        chooseDestination(panel.urls, mode: mode)
     }
     private func chooseDestination(_ urls: [URL], mode: TransferMode) {
         guard !urls.isEmpty else { return }
         let panel = NSOpenPanel()
         panel.title = "Zielordner auswählen"
-        panel.prompt = mode == .move ? "Hierher verschieben" : "Hierher kopieren"
+        panel.prompt = mode == .extract ? "Hier entpacken" : (mode == .move ? "Hierher verschieben" : "Hierher kopieren")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true

@@ -33,8 +33,8 @@
 **[Download the latest release →](https://github.com/SirCartaux/csl/releases/latest)**
 
 Download the app ZIP from the release, unzip it, and move **CSL.app** to
-**Applications**. Requires **macOS 14 Sonoma or newer**. The 0.9.0 app is universal:
-Apple Silicon and Intel, in one download.
+**Applications**. Requires **macOS 14 Sonoma or newer**. The universal app runs on both
+Apple Silicon and Intel.
 
 1. Open CSL. It lives in your menu bar.
 2. Free up **⌘ Space** in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.
@@ -43,7 +43,7 @@ Apple Silicon and Intel, in one download.
 <details>
 <summary><strong>First launch, signing & permissions</strong></summary>
 
-The supplied 0.9.0 app is **ad-hoc signed and not notarized**. macOS may block the
+The downloadable app is **ad-hoc signed and not notarized**. macOS may block the
 first launch; use the system's **Open Anyway** option in Privacy & Security if
 shown. See the [installation guide](docs/GUIDE.md#installation) for details.
 
@@ -152,7 +152,14 @@ executable. [Explore the architecture →](docs/GUIDE.md#source-map)
 
 ## Resumable file transfers
 
-Open **TRANSFERS…** in the menu bar menu or search **transfer**. CSL now includes a live throughput graph, remaining-time and storage estimates, a persistent queue, pause/resume and SHA-256 verification. The character picker uses the launcher's updated surfaces, rounded corners and restrained glow.
+Open **TRANSFERS…** from the menu bar or search for **transfer** to copy, move or extract ZIP archives. Click **Mini** to keep a small progress ring and time estimate above your work. Click the bubble to restore the full panel. It expands automatically when a transfer needs attention.
+
+<p align="center">
+  <img src="docs/readme/transfer-status.png" alt="CSL copy progress with Cancel and Mini controls" width="510"><br>
+  <img src="docs/readme/transfer-bubbles.png" alt="Mini mode while copying and during final verification" width="264">
+</p>
+
+Choose **Pausieren** in the transfer window to resume later. **Abbrechen** discards unfinished data for the job and keeps items already published at the destination.
 
 With accessibility and Finder automation enabled, Finder **⌘V** copies and **⌥⌘V** moves through CSL. Low-space warnings offer an explicit override. Existing files are kept with a new copy name; moves send verified originals to Trash. See [Transfers](docs/transfers.md) for setup, recovery behavior and filesystem limitations.
 

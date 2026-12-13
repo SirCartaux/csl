@@ -73,27 +73,34 @@ final class FolderIndexer {
             var truncated = false
             let scanStart = CACurrentMediaTime()
 
-            if let enumerator = FileManager.default.enumerator(
+            var scanFailed = false
+            guard let enumerator = FileManager.default.enumerator(
                 at: rootURL,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles, .skipsPackageDescendants]
-            ) {
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants],
+                errorHandler: { _, _ in scanFailed = true; return false }
+            ) else {
+                DispatchQueue.main.async { completion(.failure(.unreadable)) }
+                return
+            }
+            do {
                 for case let url as URL in enumerator {
                     if self.isCancelled {
                         DispatchQueue.main.async { completion(.failure(.cancelled)) }
                         return
                     }
 
+                    guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey]),
+                          let directory = values.isDirectory else { scanFailed = true; break }
                     let path = url.path
                     if SearchExclusions.isExcluded(path)
                         || SettingsStore.path(path, isInsideAny: settings.ignoredFolders) {
-                        if url.hasDirectoryPath {
+                        if directory {
                             enumerator.skipDescendants()
                         }
                         continue
                     }
 
-                    let directory = url.hasDirectoryPath
                     if !directory, !settings.ignoredExtensions.isEmpty {
                         let ext = url.pathExtension.lowercased()
                         if settings.ignoredExtensions.contains(ext) { continue }
@@ -133,6 +140,12 @@ final class FolderIndexer {
                 }
             }
 
+            guard !scanFailed else {
+                // A failed scan must not replace a valid index with an empty or
+                // incomplete one after permission loss / drive disconnection.
+                DispatchQueue.main.async { completion(.failure(.unreadable)) }
+                return
+            }
             let total = items.count
             let indexStart = CACurrentMediaTime()
             var entries: [IndexedFile] = []
@@ -194,7 +207,9 @@ final class FolderIndexer {
                 entries.count,
                 CACurrentMediaTime() - scanStart
             ))
-            DispatchQueue.main.async { completion(.success(entries)) }
+            DispatchQueue.main.async {
+                completion(self.isCancelled ? .failure(.cancelled) : .success(entries))
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ enum PixelFont {
     static func registerBundledFonts() {
         guard !didRegister else { return }
         didRegister = true
+        cache.removeAll()
 
         var candidates: [URL] = []
         if let resources = Bundle.main.resourceURL {
@@ -56,6 +57,7 @@ enum PixelFont {
     }
 
     private static func font(named name: String, size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        registerBundledFonts()
         let key = "\(name)-\(size)"
         if let cached = cache[key] { return cached }
         let font = NSFont(name: name, size: size)

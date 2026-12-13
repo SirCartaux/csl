@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2 — 2026-12-13
+
+- Collapse the floating transfer panel into a pixel ring with progress and remaining time. Click to expand it. The panel opens for warnings and closes on completion or cancellation.
+- Cancel copying, moving or ZIP extraction from the status panel or transfer history. Already published items remain in place. Cleanup can be retried if the destination disconnects.
+- Extract ZIP files with path checks, CRC32 and SHA-256 verification. Keep completed archive members when pausing.
+- Improve Finder paste handling for ⌘V and ⌥⌘V. Stream large files to the destination with reusable buffers and pause when space for the transfer journal runs low.
+- Run emoji searches off the main thread and discard stale results. Preserve the current clipboard if a saved image is unavailable and keep the previous search index if scanning fails.
+
 ## 0.9.0 — 2026-12-09
 
 ### Typing works again

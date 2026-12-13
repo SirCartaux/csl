@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 /// Watches the general pasteboard, keeps a persistent MRU history and
 /// enforces a 30 MB budget. The most recent entries stay first; pinned entries
@@ -16,6 +17,7 @@ final class ClipboardHistoryStore {
     private var started = false
     private let ioQueue = DispatchQueue(label: "com.henri.CSL.clipboard", qos: .utility)
     private var imageCache: [UUID: NSImage] = [:]
+    private var pendingImages: [UUID: Data] = [:]
 
     private let consumedTypes: Set<NSPasteboard.PasteboardType> = [
         NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
@@ -119,7 +121,7 @@ final class ClipboardHistoryStore {
         let data = Data(text.utf8)
         guard data.count + 64 <= Self.maxBytes else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isLink = URL(string: trimmed)?.scheme?.lowercased().hasPrefix("http") == true
+        let isLink = ["http", "https"].contains(URL(string: trimmed)?.scheme?.lowercased() ?? "")
             && !trimmed.contains(where: \.isWhitespace)
         add(
             kind: isLink ? .link : .text,
@@ -134,12 +136,8 @@ final class ClipboardHistoryStore {
     }
 
     private func fingerprint(_ kind: ClipboardEntryKind, _ payload: Data) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in payload {
-            hash ^= UInt64(byte)
-            hash &*= 0x0000_0100_0000_01b3
-        }
-        return "\(kind.rawValue)-\(String(hash, radix: 16))-\(payload.count)"
+        let digest = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        return "\(kind.rawValue)-sha256-\(digest)"
     }
 
     private func add(
@@ -159,9 +157,13 @@ final class ClipboardHistoryStore {
         if let imageData {
             blobName = id.uuidString + ".png"
             imageCache[id] = NSImage(data: imageData)
+            pendingImages[id] = imageData
             let url = AppPaths.clipboardBlobsDirectory.appendingPathComponent(blobName!)
             ioQueue.async {
-                try? imageData.write(to: url, options: .atomic)
+                do {
+                    try imageData.write(to: url, options: .atomic)
+                    DispatchQueue.main.async { self.pendingImages.removeValue(forKey: id) }
+                } catch { Log.always("Clipboard-Bild konnte nicht gespeichert werden: \(error)") }
             }
         }
 
@@ -221,6 +223,7 @@ final class ClipboardHistoryStore {
         entries.removeAll()
         totalBytes = 0
         imageCache.removeAll()
+        pendingImages.removeAll()
         ioQueue.async {
             for entry in old { self.removeBlobNow(entry) }
         }
@@ -231,18 +234,24 @@ final class ClipboardHistoryStore {
     // MARK: - Copy
 
     @discardableResult
-    func copy(_ entry: ClipboardEntry) -> Bool {
-        let pasteboard = NSPasteboard.general
+    func copy(_ entry: ClipboardEntry, to pasteboard: NSPasteboard = .general) -> Bool {
+        // Resolve payload before clearing the current clipboard. A missing blob
+        // must not destroy what the user has just copied in another application.
+        let imagePayload = entry.kind == .image ? imageData(for: entry) : nil
+        switch entry.kind {
+        case .image: guard imagePayload != nil else { return false }
+        case .text, .link: guard entry.text != nil else { return false }
+        case .files: guard let paths = entry.filePaths, !paths.isEmpty else { return false }
+        }
         pasteboard.clearContents()
-        var ok = true
-
+        var ok = false
         switch entry.kind {
         case .text, .link:
             if let text = entry.text {
                 ok = pasteboard.setString(text, forType: .string)
             }
         case .image:
-            if let data = imageData(for: entry) {
+            if let data = imagePayload {
                 ok = pasteboard.setData(data, forType: .png)
             } else {
                 ok = false
@@ -253,7 +262,7 @@ final class ClipboardHistoryStore {
         }
 
         if ok {
-            lastChangeCount = pasteboard.changeCount
+            if pasteboard.name == NSPasteboard.general.name { lastChangeCount = pasteboard.changeCount }
             if let index = entries.firstIndex(where: { $0.id == entry.id }) {
                 var moved = entries.remove(at: index)
                 moved.createdAt = Date()
@@ -282,6 +291,7 @@ final class ClipboardHistoryStore {
     }
 
     func imageData(for entry: ClipboardEntry) -> Data? {
+        if let pending = pendingImages[entry.id] { return pending }
         guard let url = entry.imageURL else { return nil }
         return try? Data(contentsOf: url)
     }
@@ -300,6 +310,7 @@ final class ClipboardHistoryStore {
         }
         entries = decoded
             .filter { entry in
+                guard entry.byteSize >= 0, entry.byteSize <= Self.maxBytes else { return false }
                 if entry.kind == .image {
                     return entry.imageURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
                 }
@@ -338,6 +349,7 @@ final class ClipboardHistoryStore {
     }
 
     private func removeBlob(_ entry: ClipboardEntry) {
+        pendingImages.removeValue(forKey: entry.id)
         ioQueue.async { self.removeBlobNow(entry) }
     }
 

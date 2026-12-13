@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "CSL", targets: ["CSL"])
     ],
+    dependencies: [.package(url: "https://github.com/weichsel/ZIPFoundation.git", exact: "0.9.21")],
     targets: [
         .target(name: "CSLDesign", path: "Sources/CSLDesign"),
         // The character picker lives in its own module so its Theme / Log /
@@ -24,7 +25,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "CSL",
-            dependencies: ["CEPKit", "CSLDesign"],
+            dependencies: ["CEPKit", "CSLDesign", .product(name: "ZIPFoundation", package: "ZIPFoundation")],
             path: "Sources/CSL",
             linkerSettings: [
                 .linkedFramework("Carbon"),

@@ -33,6 +33,105 @@ final class TransferEngineTests: XCTestCase {
         return try saved()
     }
 
+    func testCancelMoveDuringWriteKeepsOriginalAndCannotResume() throws {
+        let url = try file()
+        let original = try Data(contentsOf: url)
+        let engine = TransferEngine(journal: job([url], mode: .move), journalURL: stateURL)
+        engine.trash = { _ in XCTFail("Cancelled move touched the original") }
+        engine.didWriteChunk = { [weak engine] _ in
+            engine?.pause()
+            engine?.cancel()
+            engine?.cancel()
+        }
+        engine.start()
+        engine.waitUntilStopped()
+        let stopped = try saved()
+        XCTAssertEqual(stopped.phase, .cancelled, stopped.message)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stopped.stage.path))
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        engine.start()
+        engine.waitUntilStopped()
+        XCTAssertEqual(try run(stopped).phase, .cancelled)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: destination.path).isEmpty)
+    }
+
+    func testCancelCopyKeepsPublishedRootsAndRemovesPartialTree() throws {
+        let first = try file("first", megabytes: 1)
+        let folder = source.appendingPathComponent("folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("a"), withDestinationURL: first)
+        let second = try file("folder/b")
+        let engine = TransferEngine(journal: job([first, folder]), journalURL: stateURL)
+        engine.didWriteChunk = { [weak engine] bytes in
+            if bytes > 1024 * 1024 { engine?.cancel() }
+        }
+        engine.start()
+        engine.waitUntilStopped()
+        let stopped = try saved()
+        XCTAssertEqual(stopped.phase, .cancelled, stopped.message)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.path), ["first"])
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("first")), try Data(contentsOf: first))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+    }
+
+    func testCancelPausedJobRequiresOwnerAndCanRetryCleanupAfterRestart() throws {
+        let url = try file()
+        let engine = TransferEngine(journal: job([url]), journalURL: stateURL)
+        engine.didWriteChunk = { [weak engine] _ in engine?.pause() }
+        engine.start()
+        engine.waitUntilStopped()
+        let paused = try saved()
+        XCTAssertEqual(paused.phase, .paused)
+        let marker = paused.stage.appendingPathComponent("owner")
+        try UUID().uuidString.write(to: marker, atomically: true, encoding: .utf8)
+        engine.cancel()
+        engine.waitUntilStopped()
+        let pending = try saved()
+        XCTAssertEqual(pending.phase, .cleanupRequired)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paused.staged(paused.entries[0]).path))
+        XCTAssertEqual(try run(pending).phase, .cleanupRequired)
+        try pending.id.uuidString.write(to: marker, atomically: true, encoding: .utf8)
+        let retry = TransferEngine(journal: pending, journalURL: stateURL)
+        retry.cancel()
+        retry.waitUntilStopped()
+        XCTAssertEqual(try saved().phase, .cancelled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paused.stage.path))
+    }
+
+    func testCancelFailedMoveAfterPublicationKeepsBothCopies() throws {
+        let url = try file(megabytes: 1)
+        let engine = TransferEngine(journal: job([url], mode: .move), journalURL: stateURL)
+        engine.trash = { _ in throw TransferFailure("Simulated unavailable Trash") }
+        engine.start()
+        engine.waitUntilStopped()
+        let failed = try saved()
+        XCTAssertEqual(failed.phase, .failed)
+        XCTAssertTrue(failed.roots[0].published)
+        engine.trash = { _ in XCTFail("Cancellation retried the move") }
+        engine.cancel()
+        engine.waitUntilStopped()
+        XCTAssertEqual(try saved().phase, .cancelled)
+        XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: destination.appendingPathComponent("file.dat")))
+    }
+
+    func testCancelNeverFollowsReplacedPayloadParent() throws {
+        let url = try file()
+        let original = try Data(contentsOf: url)
+        let engine = TransferEngine(journal: job([source]), journalURL: stateURL)
+        engine.didWriteChunk = { [weak engine] _ in engine?.pause() }
+        engine.start()
+        engine.waitUntilStopped()
+        let paused = try saved()
+        XCTAssertEqual(paused.phase, .paused)
+        let parent = paused.stage.appendingPathComponent("payload/0")
+        try FileManager.default.moveItem(at: parent, to: temporary.appendingPathComponent("displaced"))
+        try FileManager.default.createSymbolicLink(at: parent, withDestinationURL: source)
+        engine.cancel()
+        engine.waitUntilStopped()
+        XCTAssertEqual(try saved().phase, .cleanupRequired)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
     func testCopyChecksumsDataAndPreservesSource() throws {
         let url = try file()
         let final = try run(job([url]))
@@ -60,6 +159,46 @@ final class TransferEngineTests: XCTestCase {
         XCTAssertEqual(final.phase, .completed, final.message)
         XCTAssertEqual(firstWrite, 3 * 1024 * 1024)
         XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: destination.appendingPathComponent("file.dat")))
+    }
+
+    func testJournalSpaceGuardPausesBeforeWritesAndAllowsResume() throws {
+        let source = try file(megabytes: 1)
+        let engine = TransferEngine(journal: job([source]), journalURL: stateURL)
+        engine.journalCapacity = { _ in 32 * 1024 * 1024 }
+        engine.start(forceSpace: true)
+        engine.waitUntilStopped()
+        let paused = try saved()
+        XCTAssertEqual(paused.phase, .paused)
+        XCTAssertTrue(paused.message.contains("Transferprotokoll"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paused.stage.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        let retry = TransferEngine(journal: paused, journalURL: stateURL)
+        retry.journalCapacity = { _ in 10 * 1024 * 1024 * 1024 }
+        retry.start()
+        retry.waitUntilStopped()
+        XCTAssertEqual(try saved().phase, .completed)
+    }
+
+    func testJournalDoesNotReservePayloadSizeOnSystemDisk() throws {
+        let source = try file(megabytes: 0)
+        let handle = try FileHandle(forWritingTo: source)
+        try handle.truncate(atOffset: 32 * 1024 * 1024 * 1024)
+        try handle.close()
+        let engine = TransferEngine(journal: job([source]), journalURL: stateURL)
+        engine.journalCapacity = { _ in 10 * 1024 * 1024 * 1024 }
+        engine.capacity = { url in
+            XCTAssertEqual(url.path, self.destination.path)
+            return 128 * 1024 * 1024 * 1024
+        }
+        engine.didWriteChunk = { _ in engine.pause() }
+        engine.start()
+        engine.waitUntilStopped()
+        engine.didWriteChunk = nil
+        let paused = try saved()
+        XCTAssertEqual(paused.phase, .paused, paused.message)
+        XCTAssertEqual(paused.copied, 1024 * 1024)
+        XCTAssertLessThan(try Data(contentsOf: stateURL).count, 16 * 1024)
+        XCTAssertTrue(try Data(contentsOf: paused.staged(paused.entries[0])).allSatisfy { $0 == 0 })
     }
 
     func testLowSpaceRequiresExplicitOverrideAndCanBeRechecked() throws {
@@ -249,6 +388,85 @@ final class TransferEngineTests: XCTestCase {
         XCTAssertEqual(final.phase, .completed, final.message)
         let mode = try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? NSNumber
         XCTAssertEqual((mode?.intValue ?? 0) & 0o777, 0o444)
+    }
+
+    func testClonedCopyRemainsIndependentWhenSourceChanges() throws {
+        let url = try file(megabytes: 2)
+        let original = try Data(contentsOf: url)
+        let final = try run(job([url]))
+        XCTAssertEqual(final.phase, .completed, final.message)
+        let target = destination.appendingPathComponent(url.lastPathComponent)
+        let sourceID = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? NSNumber
+        let targetID = try FileManager.default.attributesOfItem(atPath: target.path)[.systemFileNumber] as? NSNumber
+        XCTAssertNotEqual(sourceID, targetID)
+        try Data("changed after copy".utf8).write(to: url)
+        XCTAssertEqual(try Data(contentsOf: target), original)
+    }
+
+    func testReplacementWithIdenticalContentCannotMasqueradeAsPublishedRoot() throws {
+        let url = try file(megabytes: 1)
+        var final = try run(job([url]))
+        let target = destination.appendingPathComponent(url.lastPathComponent)
+        // Keep the original inode alive so the filesystem cannot reuse it.
+        try FileManager.default.moveItem(at: target, to: destination.appendingPathComponent("original"))
+        try Data(contentsOf: url).write(to: target)
+        final.roots[0].published = false
+        final.phase = .copying
+        let result = try run(final)
+        XCTAssertEqual(result.phase, .failed)
+        XCTAssertTrue(result.message.contains("zuordnen"))
+    }
+
+    func testUnexpectedPublishedChildStopsMoveBeforeRemovingOriginal() throws {
+        let folder = source.appendingPathComponent("Folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try Data("data".utf8).write(to: folder.appendingPathComponent("file"))
+        var final = try run(job([folder]))
+        try Data("foreign".utf8).write(to: destination.appendingPathComponent("Folder/extra"))
+        final.mode = .move
+        final.phase = .paused
+        let result = try run(final)
+        XCTAssertEqual(result.phase, .failed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testHardLinkedPartialCannotModifyAnUnrelatedFile() throws {
+        let url = try file(megabytes: 4)
+        let engine = TransferEngine(journal: job([url]), journalURL: stateURL)
+        engine.didWriteChunk = { _ in engine.pause() }
+        engine.start(); engine.waitUntilStopped(); engine.didWriteChunk = nil
+        let paused = try saved()
+        let partial = paused.staged(paused.entries[0])
+        let outside = destination.appendingPathComponent("outside")
+        try FileManager.default.linkItem(at: partial, to: outside)
+        let original = try Data(contentsOf: outside)
+        let final = try run(paused)
+        XCTAssertEqual(final.phase, .failed)
+        XCTAssertEqual(try Data(contentsOf: outside), original)
+    }
+
+    func testSymlinkedStagingRootFailsWithoutTouchingExternalFolder() throws {
+        let url = try file(megabytes: 4)
+        let engine = TransferEngine(journal: job([url]), journalURL: stateURL)
+        engine.didWriteChunk = { _ in engine.pause() }
+        engine.start(); engine.waitUntilStopped(); engine.didWriteChunk = nil
+        let paused = try saved()
+        let relocated = destination.appendingPathComponent("relocated")
+        try FileManager.default.moveItem(at: paused.stage, to: relocated)
+        try FileManager.default.createSymbolicLink(at: paused.stage, withDestinationURL: relocated)
+        let final = try run(paused)
+        XCTAssertEqual(final.phase, .failed)
+        XCTAssertFalse(final.roots[0].published)
+    }
+
+    func testZeroLengthAndManySmallFiles() throws {
+        let folder = source.appendingPathComponent("small")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        for number in 0..<120 { try Data(repeating: UInt8(number), count: number).write(to: folder.appendingPathComponent("\(number)")) }
+        let final = try run(job([folder]))
+        XCTAssertEqual(final.phase, .completed, final.message)
+        XCTAssertEqual(final.entries.filter { $0.kind == .file && $0.digest != nil }.count, 120)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("small/119")), Data(repeating: 119, count: 119))
     }
 
 }

@@ -29,6 +29,24 @@ final class TransferPreviewTests: XCTestCase {
             samples.append(90_000_000.0 + slow + fast)
         }
         model.snapshots = [TransferSnapshot(journal: job, speed: 108_400_000, samples: samples, current: "Footage/Scene 04.mov")]
+        let status = ImageRenderer(content: TransferStatusCard(snapshot: model.snapshots[0], collapse: {}).frame(width: 486, height: 132).padding(12))
+        status.scale = 2
+        let statusImage = try XCTUnwrap(status.nsImage)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(statusImage.tiffRepresentation)))
+        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder).appendingPathComponent("transfer-status.png"))
+        var verifying = job
+        verifying.entries[0].bytes = verifying.entries[0].size
+        verifying.phase = .verifying
+        let bubbles = ImageRenderer(content: HStack(spacing: 0) {
+            TransferBubble(snapshot: model.snapshots[0], expand: {})
+            TransferBubble(snapshot: TransferSnapshot(journal: verifying), expand: {})
+        })
+        bubbles.scale = 2
+        let preview = try XCTUnwrap(bubbles.nsImage)
+        XCTAssertEqual(preview.size.width, 2 * TransferBubble.panelSize.width)
+        XCTAssertEqual(preview.size.height, TransferBubble.panelSize.height)
+        let bubbleRep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(preview.tiffRepresentation)))
+        try XCTUnwrap(bubbleRep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder).appendingPathComponent("transfer-bubbles.png"))
         model.finderReady = true
         try render(model, name: "transfers-active", folder: folder)
         job.phase = .waitingForSpace
@@ -36,9 +54,19 @@ final class TransferPreviewTests: XCTestCase {
         job.message = "Benötigt: 4,7 GB + 16 MB Reserve. Verfügbar: 1,2 GB. Trotzdem starten ist möglich."
         model.snapshots = [TransferSnapshot(journal: job, samples: samples)]
         try render(model, name: "transfers-low-space", folder: folder)
+        job.mode = .extract
+        job.phase = .completed
+        job.roots[0].source = URL(fileURLWithPath: "/Users/demo/Downloads/Studio Assets.zip")
+        job.roots[0].published = true
+        job.entries[0].bytes = job.entries[0].size
+        job.entries[0].digest = "fixture"
+        job.message = "ZIP entpackt · CRC32 und SHA-256 geprüft. Archiv bleibt erhalten."
+        model.snapshots = [TransferSnapshot(journal: job, samples: samples)]
+        try render(model, name: "transfers-zip-complete", folder: folder)
+        try render(model, name: "transfers-compact", folder: folder, width: 924, height: 684)
     }
-    private func render(_ model: TransferWindowModel, name: String, folder: String) throws {
-        let renderer = ImageRenderer(content: TransferWindowSurface(model: model).environment(\.transferSnapshotRendering, true).frame(width: 1104, height: 804))
+    private func render(_ model: TransferWindowModel, name: String, folder: String, width: CGFloat = 1104, height: CGFloat = 804) throws {
+        let renderer = ImageRenderer(content: TransferWindowSurface(model: model).environment(\.transferSnapshotRendering, true).frame(width: width, height: height))
         renderer.scale = 2
         let image = try XCTUnwrap(renderer.nsImage)
         let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
@@ -46,7 +74,7 @@ final class TransferPreviewTests: XCTestCase {
         let directory = URL(fileURLWithPath: folder)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: directory.appendingPathComponent(name + ".png"))
-        XCTAssertEqual(image.size.width, 1104)
-        XCTAssertEqual(image.size.height, 804)
+        XCTAssertEqual(image.size.width, width)
+        XCTAssertEqual(image.size.height, height)
     }
 }

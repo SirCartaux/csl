@@ -29,6 +29,9 @@ final class FinderTransferBridge {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var suppressedV = false
+    private var pastePending = false
+    private let resolutionQueue = DispatchQueue(label: "csl.finder.resolve", qos: .userInitiated)
+    private static let replayMarker: Int64 = 0x43534C5041535445
     private var started = false
     private var workspaceObservers: [NSObjectProtocol] = []
     private var applicationObserver: NSObjectProtocol?
@@ -129,7 +132,8 @@ final class FinderTransferBridge {
             DispatchQueue.main.async { [weak self] in self?.refreshConnection() }
             return Unmanaged.passUnretained(event)
         }
-        guard event.getIntegerValueField(.keyboardEventKeycode) == 9 else { return Unmanaged.passUnretained(event) }
+        if event.getIntegerValueField(.eventSourceUserData) == Self.replayMarker { return Unmanaged.passUnretained(event) }
+        guard enabled, event.getIntegerValueField(.keyboardEventKeycode) == 9 else { return Unmanaged.passUnretained(event) }
         if type == .keyUp, suppressedV { suppressedV = false; return nil }
         guard type == .keyDown else { return Unmanaged.passUnretained(event) }
         if suppressedV { return nil }
@@ -138,59 +142,130 @@ final class FinderTransferBridge {
               let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == "com.apple.finder" else {
             return Unmanaged.passUnretained(event)
         }
-        let began = ProcessInfo.processInfo.systemUptime
-        let app = AXUIElementCreateApplication(front.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.15)
-        var focused: CFTypeRef?
-        let focusResult = AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused)
-        guard focusResult == .success, let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else {
-            noteIssue("Finder-Fokus nicht erreichbar (\(focusResult.rawValue)) · Verbindung prüfen")
-            return Unmanaged.passUnretained(event)
-        }
-        let element = unsafeBitCast(focused, to: AXUIElement.self)
-        AXUIElementSetMessagingTimeout(element, 0.15)
-        var role: CFTypeRef?
-        let roleResult = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-        guard roleResult == .success else {
-            noteIssue("Finder-Fokus antwortet nicht (\(roleResult.rawValue)) · bitte erneut einfügen")
-            return Unmanaged.passUnretained(event)
-        }
-        if let role = role as? String, ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) { return Unmanaged.passUnretained(event) }
-        let files = FinderTransferClipboard.fileURLs(from: .general)
-        guard !files.isEmpty else {
-            return Unmanaged.passUnretained(event)
-        }
-        guard ProcessInfo.processInfo.systemUptime - began < 0.35 else {
-            noteIssue("Finder antwortet langsam · bitte erneut einfügen")
-            return Unmanaged.passUnretained(event)
-        }
-        guard let mode = FinderTransferPolicy.mode(flags: flags, bundleID: front.bundleIdentifier,
-            focusedRole: role as? String, hasFiles: !files.isEmpty) else { return Unmanaged.passUnretained(event) }
-        lastIssue = nil; publishStatus()
+        // Never send synchronous AX / pasteboard IPC from an event tap. Finder
+        // can take longer than the OS tap deadline, particularly with Option held.
+        guard !pastePending, let original = event.copy() else { return nil }
+        pastePending = true
         suppressedV = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            do {
-                let destination = try Self.finderDestination()
-                DispatchQueue.main.async { self?.onPaste?(files, mode, destination) }
-            } catch {
-                DispatchQueue.main.async { self?.onError?(error.localizedDescription) }
+        let pid = front.processIdentifier
+        let requestedAt = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let files = FinderTransferClipboard.fileURLs(from: .general)
+            guard !files.isEmpty else { self.replay(original, to: pid); return }
+            self.resolutionQueue.async { [weak self] in
+                guard let self else { return }
+                do {
+                    let role = try Self.focusedRole(pid: pid)
+                    let context = Self.windowContext(pid: pid)
+                    guard let mode = FinderTransferPolicy.mode(flags: flags, bundleID: "com.apple.finder",
+                                                               focusedRole: role, hasFiles: true) else {
+                        DispatchQueue.main.async { self.replay(original, to: pid) }
+                        return
+                    }
+                    let destination = try Self.finderDestination()
+                    guard context == Self.windowContext(pid: pid) else {
+                        throw TransferFailure("Finder-Ordner hat sich während der Anfrage geändert. Bitte erneut einfügen.")
+                    }
+                    DispatchQueue.main.async {
+                        self.pastePending = false
+                        // Do not start a transfer into a window changed while resolving.
+                        guard self.enabled, ProcessInfo.processInfo.systemUptime - requestedAt < 3,
+                              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                            self.onError?("Finder-Anfrage hat zu lange gedauert oder der Fokus hat sich geändert. Nach einer Freigabe bitte im gewünschten Zielordner erneut einfügen.")
+                            return
+                        }
+                        self.lastIssue = nil
+                        self.publishStatus()
+                        self.onPaste?(files, mode, destination)
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        self.pastePending = false
+                        self.noteIssue(error.localizedDescription)
+                        self.onError?(error.localizedDescription)
+                    }
+                }
             }
         }
         return nil
+    }
+
+    private func replay(_ original: CGEvent, to pid: pid_t) {
+        pastePending = false
+        // Target the originating Finder process, never an app activated meanwhile.
+        original.setIntegerValueField(.eventSourceUserData, value: Self.replayMarker)
+        original.postToPid(pid)
+        if let up = original.copy() {
+            up.type = .keyUp
+            up.postToPid(pid)
+        }
+    }
+
+    private static func focusedRole(pid: pid_t) throws -> String {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1)
+        var focused: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused)
+        guard result == .success, let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            throw TransferFailure("Finder-Fokus nicht erreichbar. Bitte Verbindung prüfen und erneut einfügen.")
+        }
+        let element = unsafeBitCast(focused, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(element, 1)
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
+              let role = role as? String else {
+            throw TransferFailure("Finder-Fokus antwortet nicht. Bitte erneut einfügen.")
+        }
+        return role
+    }
+
+    private struct WindowContext: Equatable {
+        let window: AXUIElement?
+        let title: String?
+        let location: String?
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            let sameWindow: Bool
+            if let a = lhs.window, let b = rhs.window { sameWindow = CFEqual(a, b) }
+            else { sameWindow = lhs.window == nil && rhs.window == nil }
+            return sameWindow && lhs.title == rhs.title && lhs.location == rhs.location
+        }
+    }
+
+    private static func windowContext(pid: pid_t) -> WindowContext {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return WindowContext(window: nil, title: nil, location: nil)
+        }
+        let window = unsafeBitCast(value, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(window, 0.3)
+        func attribute(_ name: String) -> String? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, name as CFString, &value) == .success else { return nil }
+            if let url = value as? URL { return url.absoluteString }
+            return value as? String
+        }
+        return WindowContext(window: window, title: attribute(kAXTitleAttribute),
+                             location: attribute(kAXDocumentAttribute) ?? attribute(kAXURLAttribute))
     }
 
     private static func finderDestination() throws -> URL {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", "tell application \"Finder\"\nif (count of windows) is 0 then\nreturn POSIX path of (desktop as alias)\nelse\nreturn POSIX path of (target of front window as alias)\nend if\nend tell"]
-        let output = Pipe(), errors = Pipe()
-        process.standardOutput = output; process.standardError = errors
+        let output = Pipe()
+        process.standardOutput = output; process.standardError = output
         try process.run()
+        let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20, execute: timeout)
+        defer { timeout.cancel() }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0, let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .newlines), !path.isEmpty else {
-            throw TransferFailure("Finder-Ziel konnte nicht gelesen werden. Bitte CSL unter Datenschutz → Automation für Finder erlauben und einen normalen Zielordner öffnen.\n" + (String(data: errorData, encoding: .utf8) ?? ""))
+            throw TransferFailure("Finder-Ziel konnte nicht gelesen werden. Bitte CSL unter Datenschutz → Automation für Finder erlauben und einen normalen Zielordner öffnen.\n" + (String(data: data, encoding: .utf8) ?? ""))
         }
         return URL(fileURLWithPath: path, isDirectory: true)
     }

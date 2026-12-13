@@ -77,11 +77,6 @@ final class SearchViewController: NSViewController {
         InteractionMotion.enabled
     }
 
-    /// Retain the saved speed preference with the new transition durations.
-    private var pixelTimeScale: Double {
-        1 / SettingsStore.shared.pixelAnimationSpeed
-    }
-
     func dismissQuickLook() {
         guard previewIsOpen else { return }
         closeQuickLook(restoreFocus: false)
@@ -448,7 +443,7 @@ final class SearchViewController: NSViewController {
 
     func startPixelOpen() {
         guard animationsEnabled, pixelRevealActive, let layer = rootView.layer else { return }
-        let duration = min(0.48, max(0.12, 0.24*pixelTimeScale))
+        let duration = InteractionMotion.openDuration
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer.opacity = 1
         CATransaction.commit()
@@ -465,7 +460,7 @@ final class SearchViewController: NSViewController {
         }
         cancelPixelAnimations()
         pixelClosing = true
-        let duration = min(0.28, max(0.07, 0.14*pixelTimeScale))
+        let duration = InteractionMotion.closeDuration
         InteractionMotion.disappear(on:layer,duration:duration)
         let work = DispatchWorkItem { [weak self] in
             self?.pixelClosing = false

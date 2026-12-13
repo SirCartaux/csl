@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// Loads the generated emoji database and owns recents, favorites and the
-/// selected skin tone. Everything runs on the main thread; the dataset is
+/// selected skin tone. State is owned by the main thread; searches use immutable snapshots on a worker. The dataset is
 /// decoded once at launch (≈880 KiB JSON) before the panel is pre-warmed.
 final class EmojiStore {
     static let shared = EmojiStore()
@@ -18,6 +18,13 @@ final class EmojiStore {
     private var itemsByGroup: [String: [EmojiItem]] = [:]
     private var searchEntries: [SearchEntry] = []
     private var saveWork: DispatchWorkItem?
+    private let searchQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.henri.cep.search"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
     private let saveQueue = DispatchQueue(label: "com.henri.cep.state", qos: .utility)
     private(set) var loadError: String?
 
@@ -25,9 +32,9 @@ final class EmojiStore {
 
     private struct SearchEntry {
         let item: EmojiItem
-        let haystack: String
-        let names: [String]
-        let keywordBlob: String
+        let haystack: NSString
+        let names: [NSString]
+        let keywordBlob: NSString
     }
 
     private init() {}
@@ -94,9 +101,9 @@ final class EmojiStore {
                 let keywordBlob = "|" + item.keywords.lowercased() + "|"
                 return SearchEntry(
                     item: item,
-                    haystack: search,
-                    names: names,
-                    keywordBlob: keywordBlob
+                    haystack: search as NSString,
+                    names: Array(Set(names)).map { $0 as NSString },
+                    keywordBlob: keywordBlob as NSString
                 )
             }
 
@@ -291,6 +298,31 @@ final class EmojiStore {
     // MARK: - Search
 
     func search(_ query: String, limit: Int = 600) -> [EmojiItem] {
+        Self.search(query, limit: limit, entries: searchEntries, state: state)
+    }
+
+    /// Capture value types on main; the worker never touches mutable picker state.
+    @discardableResult
+    func searchAsync(_ query: String, completion: @escaping ([EmojiItem]) -> Void) -> Operation {
+        let entries = searchEntries
+        let state = state
+        let operation = BlockOperation()
+        operation.addExecutionBlock { [weak operation] in
+            guard let operation, !operation.isCancelled else { return }
+            let items = Self.search(query, limit: 600, entries: entries, state: state,
+                                    cancelled: { operation.isCancelled })
+            DispatchQueue.main.async { [weak operation] in
+                guard let operation, !operation.isCancelled else { return }
+                completion(items)
+            }
+        }
+        searchQueue.addOperation(operation)
+        return operation
+    }
+
+    private static func search(_ query: String, limit: Int, entries: [SearchEntry], state: PickerState,
+                               cancelled: () -> Bool = { false }) -> [EmojiItem] {
+        guard limit > 0 else { return [] }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let tokens = SearchText.tokens(trimmed)
         guard !tokens.isEmpty else { return [] }
@@ -306,31 +338,32 @@ final class EmojiStore {
         let favoriteLookup = state.favoriteLookup
         var recentBoost: [String: Int] = [:]
         for entry in state.recents {
-            recentBoost[entry.text] = min(40, entry.uses * 5)
+            recentBoost[entry.text] = min(8, max(0, entry.uses)) * 5
         }
 
         var hits: [(item: EmojiItem, score: Int)] = []
         hits.reserveCapacity(128)
 
-        for entry in searchEntries {
+        for entry in entries {
+            if cancelled() { return [] }
             var score = 0
             var matchedAll = true
             for (_, variants) in tokenVariants {
                 var best = 0
                 for variant in variants {
-                    if entry.keywordBlob.contains("|" + variant + "|") {
+                    if entry.keywordBlob.range(of: "|" + variant + "|", options: .literal).location != NSNotFound {
                         best = max(best, 1000)
                     }
                     for name in entry.names {
-                        if name == variant {
-                            best = max(best, 1200)
-                        } else if name.hasPrefix(variant) {
-                            best = max(best, 880)
-                        } else if name.contains(variant) {
+                        // One literal scan replaces three Unicode searches.
+                        let match = name.range(of: variant, options: .literal)
+                        if match.location == 0 {
+                            best = max(best, match.length == name.length ? 1200 : 880)
+                        } else if match.location != NSNotFound {
                             best = max(best, 640)
                         }
                     }
-                    if best < 320, entry.haystack.contains(variant) {
+                    if best < 320, entry.haystack.range(of: variant, options: .literal).location != NSNotFound {
                         best = 320
                     }
                 }
